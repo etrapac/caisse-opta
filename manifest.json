@@ -1,0 +1,58 @@
+{
+  "id": "./",
+  "name": "Caisse OPTA — Gestion coopérative",
+  "short_name": "Caisse OPTA",
+  "description": "Application PWA locale de gestion de l'épargne, des membres et du crédit en HTG et USD.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "prefer_related_applications": false,
+  "orientation": "any",
+  "background_color": "#f4f1ea",
+  "theme_color": "#143d2d",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Membres",
+      "short_name": "Membres",
+      "url": "./#members"
+    },
+    {
+      "name": "Épargne",
+      "short_name": "Épargne",
+      "url": "./#savings"
+    },
+    {
+      "name": "Crédits",
+      "short_name": "Crédits",
+      "url": "./#loans"
+    }
+  ]
+}

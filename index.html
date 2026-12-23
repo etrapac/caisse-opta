@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#143d2d">
+  <meta name="description" content="Caisse OPTA — Application PWA locale de gestion coopérative de l'épargne et du crédit en HTG et USD.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Caisse OPTA">
+  <title>Caisse OPTA — Gestion de l’épargne et du crédit</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <!-- ==================== ÉCRAN DE CONNEXION ==================== -->
+  <div id="login" class="login-wrap">
+    <div class="login-shell">
+      <section class="login-brand-panel" aria-hidden="true">
+        <div class="login-brand-top">
+          <div class="logo logo-lg">
+            <svg viewBox="0 0 40 40" width="28" height="28" aria-hidden="true">
+              <circle cx="20" cy="20" r="14" fill="none" stroke="#e2bf63" stroke-width="3.6" stroke-dasharray="68 18" stroke-linecap="round" transform="rotate(-35 20 20)"/>
+              <circle cx="20" cy="20" r="8" fill="none" stroke="#f7f5ef" stroke-width="2.4"/>
+              <circle cx="30" cy="10" r="2.2" fill="#e2bf63"/>
+            </svg>
+          </div>
+          <div>
+            <strong>Caisse OPTA</strong>
+            <span>Gestion coopérative</span>
+          </div>
+        </div>
+        <div class="login-brand-body">
+          <p class="eyebrow-light">ÉPARGNE &amp; CRÉDIT · HTG &amp; USD</p>
+          <h2>Une caisse coopérative claire, fiable et prête hors-ligne.</h2>
+          <p class="login-desc">Suivez vos membres, vos dépôts, vos retraits et vos crédits avec des comptes HTG et USD strictement séparés, un échéancier détaillé et une traçabilité complète.</p>
+          <ul class="login-points">
+            <li><span class="dot-gold"></span>Fonctionnement local 100 % hors-ligne (IndexedDB)</li>
+            <li><span class="dot-gold"></span>Séparation rigoureuse des soldes HTG et USD</li>
+            <li><span class="dot-gold"></span>Comité de crédit, pénalités &amp; journal d’audit</li>
+          </ul>
+        </div>
+        <div class="login-brand-foot">
+          <span>Sauvegardes locales JSON &amp; CSV</span>
+          <span>Version PWA 1.0</span>
+        </div>
+      </section>
+
+      <section class="login-card-panel">
+        <form id="loginForm" class="login-card" autocomplete="off">
+          <div class="login-mobile-brand">
+            <div class="logo">
+              <svg viewBox="0 0 40 40" width="22" height="22" aria-hidden="true">
+                <circle cx="20" cy="20" r="14" fill="none" stroke="#e2bf63" stroke-width="3.6" stroke-dasharray="68 18" stroke-linecap="round" transform="rotate(-35 20 20)"/>
+                <circle cx="20" cy="20" r="8" fill="none" stroke="#f7f5ef" stroke-width="2.4"/>
+              </svg>
+            </div>
+            <strong>Caisse OPTA</strong>
+          </div>
+          <h1>Connexion</h1>
+          <p class="login-subtitle">Accédez à l’espace de gestion de la coopérative</p>
+
+          <div id="loginError" class="alert alert-danger hidden" role="alert"></div>
+
+          <div class="field">
+            <label for="username">Identifiant</label>
+            <input id="username" name="username" type="text" value="admin" placeholder="admin" required autocomplete="username">
+          </div>
+
+          <div class="field">
+            <label for="password">Mot de passe</label>
+            <div class="password-wrap">
+              <input id="password" name="password" type="password" placeholder="Entrez votre mot de passe" required autocomplete="current-password">
+              <button type="button" id="togglePassword" class="btn-icon-ghost" aria-label="Afficher ou masquer le mot de passe" title="Afficher/masquer">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Se connecter</button>
+
+          <div class="login-hint">
+            <div class="login-hint-text">
+              <small>Compte initial</small>
+              <code>admin / OPTA-ChangeMe-2026</code>
+            </div>
+            <button type="button" id="fillDemoCreds" class="btn btn-soft btn-sm">Remplir</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION PRINCIPALE ==================== -->
+  <div id="app" class="app-shell hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navigation principale">
+      <div class="brand">
+        <div class="logo">
+          <svg viewBox="0 0 40 40" width="22" height="22" aria-hidden="true">
+            <circle cx="20" cy="20" r="14" fill="none" stroke="#e2bf63" stroke-width="3.6" stroke-dasharray="68 18" stroke-linecap="round" transform="rotate(-35 20 20)"/>
+            <circle cx="20" cy="20" r="8" fill="none" stroke="#f7f5ef" stroke-width="2.4"/>
+            <circle cx="30" cy="10" r="2.2" fill="#e2bf63"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <b id="sidebarOrgName">Caisse OPTA</b>
+          <small id="sidebarOrgSub">Gestion coopérative</small>
+        </div>
+        <button type="button" id="closeSidebar" class="btn-icon-ghost sidebar-close" aria-label="Fermer le menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <nav class="side-nav" role="tablist">
+        <button type="button" data-page="dashboard" class="nav-item active">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Tableau de bord</span>
+        </button>
+        <button type="button" data-page="members" class="nav-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Membres</span>
+          <span class="nav-count" id="navMembersCount">0</span>
+        </button>
+        <button type="button" data-page="savings" class="nav-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+          <span>Épargne</span>
+        </button>
+        <button type="button" data-page="loans" class="nav-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>
+          <span>Crédits</span>
+          <span class="nav-count nav-count-warn hidden" id="navPendingCount">0</span>
+        </button>
+        <button type="button" data-page="audit" class="nav-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Journal d’audit</span>
+        </button>
+        <button type="button" data-page="settings" class="nav-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span>Paramètres</span>
+        </button>
+      </nav>
+
+      <div class="side-bottom">
+        <div class="user-card">
+          <div class="user-avatar" id="userAvatar">A</div>
+          <div class="user-meta">
+            <strong id="userLabel">admin</strong>
+            <small id="userRoleLabel">Administrateur</small>
+          </div>
+        </div>
+        <button type="button" id="installPwaBtn" class="btn btn-gold btn-sm btn-block hidden">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          Installer l’application
+        </button>
+        <button type="button" id="backup" class="btn btn-side btn-sm btn-block">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+          Sauvegarder (JSON)
+        </button>
+        <button type="button" id="logout" class="btn btn-side-ghost btn-sm btn-block">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+          Déconnexion
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="openSidebar" class="btn-icon-ghost menu-btn" aria-label="Ouvrir le menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div>
+            <small class="eyebrow">ESPACE DE GESTION</small>
+            <h2 id="pageTitle">Tableau de bord</h2>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="pill pill-status" id="modePill" title="Stockage local sur cet appareil">
+            <span class="status-dot"></span>
+            <span id="modePillText">Mode local</span>
+          </span>
+          <button type="button" class="btn btn-primary btn-sm topbar-cta" id="quickSavingBtn">+ Opération</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- BANNIÈRE SÉCURITÉ MOT DE PASSE PAR DÉFAUT -->
+        <div id="defaultPwdBanner" class="banner-warn hidden">
+          <span><strong>Sécurité :</strong> vous utilisez le mot de passe initial. Pensez à le modifier dans les paramètres.</span>
+          <div class="banner-actions">
+            <button type="button" class="btn btn-soft btn-sm" id="bannerGoSettings">Changer</button>
+            <button type="button" class="btn-icon-ghost" id="bannerDismiss" aria-label="Masquer">×</button>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE : TABLEAU DE BORD ==================== -->
+        <section id="dashboard" class="page">
+          <div class="stats-grid">
+            <article class="stat-card">
+              <div class="stat-head">
+                <small>Membres enregistrés</small>
+                <span class="stat-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                </span>
+              </div>
+              <strong id="statMembers" class="stat-value">0</strong>
+              <span class="stat-meta" id="statMembersMeta">0 actif(s)</span>
+            </article>
+
+            <article class="stat-card">
+              <div class="stat-head">
+                <small>Crédits approuvés</small>
+                <span class="stat-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+                </span>
+              </div>
+              <strong id="statLoans" class="stat-value">0</strong>
+              <span class="stat-meta" id="statLoansMeta">0 en retard</span>
+            </article>
+
+            <article class="stat-card stat-card-amber">
+              <div class="stat-head">
+                <small>Demandes en attente</small>
+                <span class="stat-icon">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+                </span>
+              </div>
+              <strong id="statPending" class="stat-value">0</strong>
+              <span class="stat-meta" id="statPendingMeta">Décision du comité</span>
+            </article>
+
+            <article class="stat-card stat-card-htg">
+              <div class="stat-head">
+                <small>Solde épargne HTG</small>
+                <span class="cur-badge cur-htg">HTG</span>
+              </div>
+              <strong id="statHTG" class="stat-value money">0,00</strong>
+              <span class="stat-meta" id="statHTGMeta">Encours crédit : 0,00 HTG</span>
+            </article>
+
+            <article class="stat-card stat-card-usd">
+              <div class="stat-head">
+                <small>Solde épargne USD</small>
+                <span class="cur-badge cur-usd">USD</span>
+              </div>
+              <strong id="statUSD" class="stat-value money">0,00</strong>
+              <span class="stat-meta" id="statUSDMeta">Encours crédit : 0,00 USD</span>
+            </article>
+          </div>
+
+          <div class="dash-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Flux d’épargne (6 derniers mois)</h3>
+                  <p class="panel-sub">Comparaison des dépôts et retraits par devise</p>
+                </div>
+                <div class="seg-control" role="tablist" aria-label="Choisir la devise">
+                  <button type="button" class="seg-btn active" data-chart-cur="HTG">HTG</button>
+                  <button type="button" class="seg-btn" data-chart-cur="USD">USD</button>
+                </div>
+              </div>
+              <div id="savingsChart" class="chart-box"></div>
+              <div class="chart-legend">
+                <span><i class="legend-swatch swatch-in"></i>Dépôts</span>
+                <span><i class="legend-swatch swatch-out"></i>Retraits</span>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Portefeuille de crédits</h3>
+                  <p class="panel-sub">Répartition par statut</p>
+                </div>
+              </div>
+              <div id="loansBreakdown" class="breakdown-list"></div>
+              <div class="quick-actions-grid">
+                <button type="button" class="quick-action" data-quick="new-member">+ Membre</button>
+                <button type="button" class="quick-action" data-quick="new-saving">+ Épargne</button>
+                <button type="button" class="quick-action" data-quick="new-loan">+ Crédit</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="dash-grid dash-grid-even">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Alertes &amp; échéances</h3>
+                <button type="button" class="link-btn" data-goto="loans">Voir crédits →</button>
+              </div>
+              <div id="dashboardAlerts" class="activity-list"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Dernières opérations</h3>
+                <button type="button" class="link-btn" data-goto="savings">Voir épargne →</button>
+              </div>
+              <div id="recentOperations" class="activity-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE : MEMBRES ==================== -->
+        <section id="members" class="page hidden">
+          <div class="toolbar">
+            <div>
+              <h3>Registre des membres</h3>
+              <p class="toolbar-sub">Fiches individuelles, soldes HTG/USD et historique complet</p>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="exportMembersCsv">Exporter CSV</button>
+              <button type="button" class="btn btn-primary btn-sm" id="toggleMemberForm">+ Nouveau membre</button>
+            </div>
+          </div>
+
+          <form id="memberForm" class="panel form-card hidden">
+            <div class="form-card-head">
+              <h4 id="memberFormTitle">Nouveau membre</h4>
+              <button type="button" class="btn-icon-ghost" id="closeMemberForm" aria-label="Fermer le formulaire">×</button>
+            </div>
+            <input type="hidden" name="id" id="memberEditId">
+            <div class="form-grid">
+              <div class="field">
+                <label for="mFirst">Prénom *</label>
+                <input id="mFirst" name="first_name" placeholder="Ex. Marie-Claire" required>
+              </div>
+              <div class="field">
+                <label for="mLast">Nom *</label>
+                <input id="mLast" name="last_name" placeholder="Ex. Joseph" required>
+              </div>
+              <div class="field">
+                <label for="mPhone">Téléphone</label>
+                <input id="mPhone" name="phone" type="tel" placeholder="+509 37 00 00 00">
+              </div>
+              <div class="field">
+                <label for="mIdNum">CIN / NIF</label>
+                <input id="mIdNum" name="id_number" placeholder="Numéro d’identification">
+              </div>
+              <div class="field">
+                <label for="mBirth">Date de naissance</label>
+                <input id="mBirth" name="birth_date" type="date">
+              </div>
+              <div class="field">
+                <label for="mAssoc">Personne associée / bénéficiaire</label>
+                <input id="mAssoc" name="associate" placeholder="Nom du proche ou témoin">
+              </div>
+              <div class="field">
+                <label for="mOrg">Organisation / Église</label>
+                <input id="mOrg" name="organization" placeholder="Groupe ou communauté">
+              </div>
+              <div class="field">
+                <label for="mAcc">N° de compte (facultatif)</label>
+                <input id="mAcc" name="account_number" placeholder="Généré automatiquement si vide">
+              </div>
+              <div class="field field-span-2">
+                <label for="mAddr">Adresse</label>
+                <input id="mAddr" name="address" placeholder="Quartier, rue, commune">
+              </div>
+              <div class="field">
+                <label for="mJoined">Date d’adhésion</label>
+                <input id="mJoined" name="joined_on" type="date">
+              </div>
+              <div class="field">
+                <label for="mStatus">Statut</label>
+                <select id="mStatus" name="status">
+                  <option value="Actif">Actif</option>
+                  <option value="Suspendu">Suspendu</option>
+                  <option value="Inactif">Inactif</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-outline" id="cancelMemberForm">Annuler</button>
+              <button type="submit" class="btn btn-primary" id="saveMemberBtn">Enregistrer le membre</button>
+            </div>
+          </form>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="memberSearch" type="search" placeholder="Rechercher par nom, code, CIN/NIF, téléphone ou organisation…">
+            </div>
+            <select id="memberStatusFilter" aria-label="Filtrer par statut">
+              <option value="all">Tous les statuts</option>
+              <option value="Actif">Actifs</option>
+              <option value="Suspendu">Suspendus</option>
+              <option value="Inactif">Inactifs</option>
+            </select>
+          </div>
+
+          <div class="table-card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Nom complet</th>
+                    <th>Téléphone</th>
+                    <th class="num">Épargne HTG</th>
+                    <th class="num">Épargne USD</th>
+                    <th>Adhésion</th>
+                    <th>Statut</th>
+                    <th class="right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="membersRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE : ÉPARGNE ==================== -->
+        <section id="savings" class="page hidden">
+          <div class="toolbar">
+            <div>
+              <h3>Opérations d’épargne</h3>
+              <p class="toolbar-sub">Dépôts et retraits avec contrôle de solde par devise</p>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="exportSavingsCsv">Exporter CSV</button>
+              <button type="button" class="btn btn-primary btn-sm" id="toggleSavingForm">+ Nouvelle opération</button>
+            </div>
+          </div>
+
+          <div class="mini-totals">
+            <article class="mini-total-card">
+              <span class="cur-badge cur-htg">HTG</span>
+              <div>
+                <small>Dépôts HTG</small>
+                <strong id="savTotalInHTG" class="money">0,00</strong>
+              </div>
+              <div>
+                <small>Retraits HTG</small>
+                <strong id="savTotalOutHTG" class="money text-danger">0,00</strong>
+              </div>
+              <div>
+                <small>Solde net HTG</small>
+                <strong id="savNetHTG" class="money text-primary">0,00</strong>
+              </div>
+            </article>
+            <article class="mini-total-card">
+              <span class="cur-badge cur-usd">USD</span>
+              <div>
+                <small>Dépôts USD</small>
+                <strong id="savTotalInUSD" class="money">0,00</strong>
+              </div>
+              <div>
+                <small>Retraits USD</small>
+                <strong id="savTotalOutUSD" class="money text-danger">0,00</strong>
+              </div>
+              <div>
+                <small>Solde net USD</small>
+                <strong id="savNetUSD" class="money text-usd">0,00</strong>
+              </div>
+            </article>
+          </div>
+
+          <form id="savingForm" class="panel form-card hidden">
+            <div class="form-card-head">
+              <h4>Nouvelle opération d’épargne</h4>
+              <button type="button" class="btn-icon-ghost" id="closeSavingForm" aria-label="Fermer">×</button>
+            </div>
+            <div class="form-grid">
+              <div class="field field-span-2">
+                <label for="savingMember">Membre *</label>
+                <select name="member_id" id="savingMember" required></select>
+                <div id="savingBalancePreview" class="balance-inline hidden"></div>
+              </div>
+              <div class="field">
+                <label for="savingOp">Opération *</label>
+                <select id="savingOp" name="operation">
+                  <option value="Dépôt">Dépôt</option>
+                  <option value="Retrait">Retrait</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="savingCur">Devise *</label>
+                <select id="savingCur" name="currency">
+                  <option value="HTG">HTG (Gourde)</option>
+                  <option value="USD">USD (Dollar)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="savingAmount">Montant *</label>
+                <input id="savingAmount" name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required>
+              </div>
+              <div class="field">
+                <label for="savingDate">Date</label>
+                <input id="savingDate" name="date" type="date">
+              </div>
+              <div class="field">
+                <label for="savingRef">Référence (facultatif)</label>
+                <input id="savingRef" name="reference" placeholder="Auto-générée si vide">
+              </div>
+              <div class="field field-span-2">
+                <label for="savingNote">Observation</label>
+                <input id="savingNote" name="note" placeholder="Ex. Cotisation mensuelle, versement guichet…">
+              </div>
+            </div>
+            <div id="savingError" class="alert alert-danger hidden" role="alert"></div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-outline" id="cancelSavingForm">Annuler</button>
+              <button type="submit" class="btn btn-primary">Enregistrer l’opération</button>
+            </div>
+          </form>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="savingSearch" type="search" placeholder="Rechercher par membre, référence ou observation…">
+            </div>
+            <select id="savingCurFilter" aria-label="Filtrer par devise">
+              <option value="all">Toutes devises</option>
+              <option value="HTG">HTG</option>
+              <option value="USD">USD</option>
+            </select>
+            <select id="savingOpFilter" aria-label="Filtrer par opération">
+              <option value="all">Dépôts &amp; Retraits</option>
+              <option value="Dépôt">Dépôts</option>
+              <option value="Retrait">Retraits</option>
+            </select>
+          </div>
+
+          <div class="table-card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Membre</th>
+                    <th>Opération</th>
+                    <th class="num">Montant</th>
+                    <th>Devise</th>
+                    <th>Référence</th>
+                    <th>Observation</th>
+                    <th class="right">Reçu</th>
+                  </tr>
+                </thead>
+                <tbody id="savingsRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE : CRÉDITS ==================== -->
+        <section id="loans" class="page hidden">
+          <div class="toolbar">
+            <div>
+              <h3>Gestion des crédits</h3>
+              <p class="toolbar-sub">Soumission au comité, échéancier, remboursements et calcul des pénalités</p>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="exportLoansCsv">Exporter CSV</button>
+              <button type="button" class="btn btn-primary btn-sm" id="toggleLoanForm">+ Nouvelle demande</button>
+            </div>
+          </div>
+
+          <form id="loanForm" class="panel form-card hidden">
+            <div class="form-card-head">
+              <h4>Nouvelle demande de crédit</h4>
+              <button type="button" class="btn-icon-ghost" id="closeLoanForm" aria-label="Fermer">×</button>
+            </div>
+            <div class="form-grid">
+              <div class="field field-span-2">
+                <label for="loanMember">Membre demandeur *</label>
+                <select name="member_id" id="loanMember" required></select>
+              </div>
+              <div class="field">
+                <label for="loanPrincipal">Capital initial *</label>
+                <input id="loanPrincipal" name="principal" type="number" min="1" step="0.01" placeholder="Ex. 25000" required>
+              </div>
+              <div class="field">
+                <label for="loanCurrency">Devise *</label>
+                <select id="loanCurrency" name="currency">
+                  <option value="HTG">HTG (Gourde)</option>
+                  <option value="USD">USD (Dollar)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="loanRate">Taux d’intérêt fixe (%) *</label>
+                <input id="loanRate" name="rate" type="number" min="0" step="0.01" placeholder="Ex. 10" required>
+              </div>
+              <div class="field">
+                <label for="loanTerm">Durée (mois) *</label>
+                <input id="loanTerm" name="term_months" type="number" min="1" max="120" value="6" required>
+              </div>
+              <div class="field">
+                <label for="loanStart">Date de début *</label>
+                <input id="loanStart" name="start_date" type="date" required>
+              </div>
+              <div class="field">
+                <label for="loanDue">Échéance finale *</label>
+                <input id="loanDue" name="due_date" type="date" required>
+              </div>
+              <div class="field field-span-2">
+                <label for="loanPurpose">Objet du crédit</label>
+                <input id="loanPurpose" name="purpose" placeholder="Ex. Fonds de commerce, frais scolaires, équipement…">
+              </div>
+
+              <div class="form-divider field-span-full">Paramètres de pénalité de retard</div>
+
+              <div class="field field-span-2">
+                <label for="loanPenaltyType">Type de pénalité</label>
+                <select id="loanPenaltyType" name="penalty_type">
+                  <option value="fixed">Forfait après délai de grâce</option>
+                  <option value="daily">Montant fixe par jour de retard</option>
+                  <option value="percent">Pourcentage du versement en retard (%)</option>
+                  <option value="progressive">Progressive (palier par semaine de retard)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="loanGrace">Jours de grâce</label>
+                <input id="loanGrace" name="grace_days" type="number" min="0" value="5">
+              </div>
+              <div class="field">
+                <label for="loanPenaltyAmount" id="loanPenaltyLabel">Montant / valeur pénalité</label>
+                <input id="loanPenaltyAmount" name="penalty_amount" type="number" min="0" step="0.01" value="0" placeholder="0.00">
+              </div>
+              <div class="field">
+                <label for="loanPenaltyCap">Plafond pénalité (facultatif)</label>
+                <input id="loanPenaltyCap" name="penalty_cap" type="number" min="0" step="0.01" placeholder="Illimité si vide">
+              </div>
+            </div>
+
+            <div id="loanPreviewBox" class="calc-preview">
+              <div><small>Intérêt fixe</small><strong id="prevInterest" class="money">0,00 HTG</strong></div>
+              <div><small>Total dû</small><strong id="prevTotal" class="money">0,00 HTG</strong></div>
+              <div><small>Mensualité indicative</small><strong id="prevInstallment" class="money">0,00 HTG</strong></div>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" class="btn btn-outline" id="cancelLoanForm">Annuler</button>
+              <button type="submit" class="btn btn-primary">Soumettre au comité</button>
+            </div>
+          </form>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="loanSearch" type="search" placeholder="Rechercher par membre, référence ou objet…">
+            </div>
+            <select id="loanStatusFilter" aria-label="Filtrer par statut">
+              <option value="all">Tous les statuts</option>
+              <option value="En attente">En attente</option>
+              <option value="Approuvé">Approuvés / Actifs</option>
+              <option value="En retard">En retard</option>
+              <option value="Remboursé">Remboursés</option>
+              <option value="Refusé">Refusés</option>
+            </select>
+            <select id="loanCurFilter" aria-label="Filtrer par devise">
+              <option value="all">Toutes devises</option>
+              <option value="HTG">HTG</option>
+              <option value="USD">USD</option>
+            </select>
+          </div>
+
+          <div class="table-card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Réf.</th>
+                    <th>Membre</th>
+                    <th class="num">Capital</th>
+                    <th class="num">Intérêt (taux)</th>
+                    <th class="num">Total dû*</th>
+                    <th class="num">Reste dû</th>
+                    <th>Statut</th>
+                    <th class="right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="loansRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="hint">* Calcul indicatif : capital initial × taux (intérêt fixe réparti linéairement sur les mensualités). L’imputation des remboursements suit l’ordre : pénalités de retard → intérêts → capital. Validez la politique de taux et de pénalités avec le comité avant la mise en production.</p>
+        </section>
+
+        <!-- ==================== PAGE : JOURNAL D'AUDIT ==================== -->
+        <section id="audit" class="page hidden">
+          <div class="toolbar">
+            <div>
+              <h3>Journal des opérations</h3>
+              <p class="toolbar-sub">Trace chronologique et horodatée de toutes les actions</p>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="exportAuditCsv">Exporter CSV</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="auditSearch" type="search" placeholder="Filtrer par utilisateur, action ou détail…">
+            </div>
+            <select id="auditCategoryFilter" aria-label="Catégorie d'audit">
+              <option value="all">Toutes actions</option>
+              <option value="auth">Connexions</option>
+              <option value="member">Membres</option>
+              <option value="saving">Épargne</option>
+              <option value="loan">Crédits</option>
+              <option value="system">Système &amp; Sauvegardes</option>
+            </select>
+          </div>
+
+          <div class="table-card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date &amp; heure</th>
+                    <th>Utilisateur</th>
+                    <th>Action</th>
+                    <th>Détails</th>
+                  </tr>
+                </thead>
+                <tbody id="auditRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE : PARAMÈTRES & SAUVEGARDES ==================== -->
+        <section id="settings" class="page hidden">
+          <div class="toolbar">
+            <div>
+              <h3>Paramètres &amp; Sauvegardes</h3>
+              <p class="toolbar-sub">Identité de la caisse, sécurité et gestion des données locales</p>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <form id="orgForm" class="panel">
+              <h4>Identité de la coopérative</h4>
+              <p class="panel-sub">Ces informations apparaissent sur les fiches membres, échéanciers et reçus imprimés.</p>
+              <div class="field">
+                <label for="orgNameInput">Nom de la caisse</label>
+                <input id="orgNameInput" name="org_name" required>
+              </div>
+              <div class="field">
+                <label for="orgSubInput">Sous-titre / Slogan</label>
+                <input id="orgSubInput" name="org_subtitle">
+              </div>
+              <div class="field">
+                <label for="orgPhoneInput">Téléphone</label>
+                <input id="orgPhoneInput" name="org_phone" placeholder="+509 …">
+              </div>
+              <div class="field">
+                <label for="orgAddrInput">Adresse</label>
+                <input id="orgAddrInput" name="org_address" placeholder="Ville, Haïti">
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Enregistrer l’identité</button>
+            </form>
+
+            <form id="passwordForm" class="panel">
+              <h4>Sécurité du compte</h4>
+              <p class="panel-sub">Modifiez le mot de passe du compte connecté (<strong id="pwdAccountLabel">admin</strong>). Stockage chiffré SHA-256 salé.</p>
+              <div class="field">
+                <label for="oldPwd">Mot de passe actuel</label>
+                <input id="oldPwd" type="password" required autocomplete="current-password">
+              </div>
+              <div class="field">
+                <label for="newPwd">Nouveau mot de passe (min. 8 caractères)</label>
+                <input id="newPwd" type="password" minlength="8" required autocomplete="new-password">
+              </div>
+              <div class="field">
+                <label for="confirmPwd">Confirmer le nouveau mot de passe</label>
+                <input id="confirmPwd" type="password" minlength="8" required autocomplete="new-password">
+              </div>
+              <div id="pwdError" class="alert alert-danger hidden" role="alert"></div>
+              <button type="submit" class="btn btn-primary btn-sm">Mettre à jour le mot de passe</button>
+            </form>
+
+            <div class="panel panel-span-2">
+              <h4>Sauvegarde, restauration &amp; données de démonstration</h4>
+              <p class="panel-sub">Toutes vos données sont stockées localement dans le navigateur (IndexedDB). Effectuez régulièrement des sauvegardes JSON pour les conserver en lieu sûr.</p>
+              <div class="backup-grid">
+                <div class="backup-item">
+                  <strong>Télécharger une sauvegarde complète</strong>
+                  <small>Exporte membres, épargne, crédits, remboursements, audit et paramètres au format JSON.</small>
+                  <button type="button" class="btn btn-primary btn-sm" id="settingsBackupBtn">Télécharger JSON</button>
+                </div>
+                <div class="backup-item">
+                  <strong>Restaurer une sauvegarde</strong>
+                  <small>Importe un fichier JSON Caisse OPTA précédemment sauvegardé (remplace les données actuelles).</small>
+                  <label class="btn btn-outline btn-sm file-btn">
+                    Importer JSON
+                    <input type="file" id="restoreInput" accept="application/json,.json" hidden>
+                  </label>
+                </div>
+                <div class="backup-item">
+                  <strong>Réinitialiser avec données démo</strong>
+                  <small>Recharge un jeu d’exemple haïtien (5 membres, opérations HTG/USD et 3 crédits).</small>
+                  <button type="button" class="btn btn-soft btn-sm" id="seedDemoBtn">Charger la démo</button>
+                </div>
+                <div class="backup-item backup-danger">
+                  <strong>Vider la base locale</strong>
+                  <small>Supprime les membres, opérations et crédits pour démarrer une vraie caisse à zéro.</small>
+                  <button type="button" class="btn btn-danger-outline btn-sm" id="wipeDataBtn">Réinitialiser à zéro</button>
+                </div>
+              </div>
+              <div class="storage-meta" id="storageStats"></div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="app-footer">
+          <span id="footerText">© Caisse OPTA · Gestion coopérative locale</span>
+          <span>Données HTG &amp; USD strictement séparées</span>
+        </footer>
+      </main>
+    </div>
+
+    <!-- NAVIGATION MOBILE BAS DE PAGE -->
+    <nav class="mobile-bottom-nav" aria-label="Navigation rapide">
+      <button type="button" data-page="dashboard" class="mnav-item active">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Accueil</span>
+      </button>
+      <button type="button" data-page="members" class="mnav-item">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+        <span>Membres</span>
+      </button>
+      <button type="button" data-page="savings" class="mnav-item">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></svg>
+        <span>Épargne</span>
+      </button>
+      <button type="button" data-page="loans" class="mnav-item">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        <span>Crédits</span>
+      </button>
+      <button type="button" data-page="audit" class="mnav-item">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Audit</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== TIROIR FICHE MEMBRE ==================== -->
+  <div id="memberDrawerOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+    <div class="drawer">
+      <div class="drawer-head">
+        <div>
+          <small class="eyebrow">FICHE MEMBRE</small>
+          <h3 id="drawerMemberName">—</h3>
+        </div>
+        <div class="drawer-head-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="printMemberBtn">Imprimer</button>
+          <button type="button" class="btn-icon-ghost" id="closeMemberDrawer" aria-label="Fermer">×</button>
+        </div>
+      </div>
+      <div id="memberLedger" class="drawer-body printable-area"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE DÉTAIL CRÉDIT & ÉCHÉANCIER ==================== -->
+  <div id="loanModalOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <small class="eyebrow">DOSSIER DE CRÉDIT</small>
+          <h3 id="loanModalTitle">—</h3>
+        </div>
+        <div class="drawer-head-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="printLoanBtn">Imprimer</button>
+          <button type="button" class="btn-icon-ghost" id="closeLoanModal" aria-label="Fermer">×</button>
+        </div>
+      </div>
+      <div id="loanModalBody" class="modal-body printable-area"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE REÇU IMPRIMABLE ==================== -->
+  <div id="receiptOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <div>
+          <small class="eyebrow">JUSTIFICATIF</small>
+          <h3>Reçu de caisse</h3>
+        </div>
+        <button type="button" class="btn-icon-ghost" id="closeReceiptModal" aria-label="Fermer">×</button>
+      </div>
+      <div id="receiptBody" class="modal-body printable-area"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="receiptCloseBtn">Fermer</button>
+        <button type="button" class="btn btn-primary" id="printReceiptBtn">Imprimer le reçu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE CONFIRMATION ==================== -->
+  <div id="confirmOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+    <div class="modal modal-xs">
+      <div class="modal-head">
+        <h3 id="confirmTitle">Confirmer l’action</h3>
+        <button type="button" class="btn-icon-ghost" id="confirmCloseX" aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage" class="confirm-text"></p>
+        <div id="confirmInputWrap" class="field hidden">
+          <label id="confirmInputLabel" for="confirmInput"></label>
+          <input id="confirmInput" type="text">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="confirmCancelBtn">Annuler</button>
+        <button type="button" class="btn btn-primary" id="confirmOkBtn">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast-stack" aria-live="polite"></div>
+
+  <script src="./db.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
