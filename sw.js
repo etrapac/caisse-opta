@@ -3,7 +3,7 @@
    Stratégie : Cache-first pour l’app shell local + mise à jour propre
    ============================================================ */
 
-const CACHE_NAME = 'caisse-opta-v2.0.0';
+const CACHE_NAME = 'caisse-opta-v2.0.1';
 const APP_SHELL = [
   './',
   './index.html',
