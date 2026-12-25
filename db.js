@@ -105,6 +105,7 @@
       username: 'admin',
       display_name: 'Administrateur',
       role: 'Administrateur',
+      active: true,
       salt,
       password_hash: pwdHash,
       must_change_password: true,
@@ -112,13 +113,22 @@
     };
 
     return {
-      schema_version: 1,
+      schema_version: 2,
       updated_at: new Date().toISOString(),
       settings: {
         org_name: 'Caisse OPTA',
         org_subtitle: 'Gestion coopérative',
         org_phone: '+509 3700-0000',
-        org_address: 'Port-au-Prince, Haïti'
+        org_address: 'Port-au-Prince, Haïti',
+        theme_color: '#143d2d',
+        logo_data_url: ''
+      },
+      sync: {
+        endpoint: '',
+        table_name: 'caisse_opta_snapshots',
+        api_key: '',
+        workspace_id: 'default',
+        last_sync_at: ''
       },
       users: keepUsers && keepUsers.length ? keepUsers : [defaultUser],
       members: [],
@@ -255,6 +265,7 @@
         principal: 50000,
         currency: 'HTG',
         rate: 10,
+        interest_method: 'flat',
         term_months: 6,
         start_date: l1Start,
         due_date: addMonthsISO(l1Start, 6),
@@ -275,7 +286,8 @@
         member_id: 'MEM-2',
         principal: 600,
         currency: 'USD',
-        rate: 8,
+        rate: 2.5,
+        interest_method: 'declining',
         term_months: 4,
         start_date: l2Start,
         due_date: addMonthsISO(l2Start, 4),
@@ -285,7 +297,7 @@
         penalty_amount: 2,
         penalty_cap: 60,
         status: 'Approuvé',
-        decision_note: 'Dossier validé avec garantie épargne',
+        decision_note: 'Dossier validé avec garantie épargne (intérêts dégressifs)',
         decided_by: 'admin',
         decided_at: l2Start,
         created_at: l2Start
@@ -297,6 +309,7 @@
         principal: 30000,
         currency: 'HTG',
         rate: 12,
+        interest_method: 'flat',
         term_months: 5,
         start_date: todayISO(),
         due_date: addMonthsISO(todayISO(), 5),
@@ -331,13 +344,13 @@
         id: 'PAY-2',
         loan_id: 'CR-2',
         date: addMonthsISO(l2Start, 1),
-        amount: 162,
+        amount: 159.49,
         currency: 'USD',
         penalty_paid: 0,
-        interest_paid: 12,
-        principal_paid: 150,
+        interest_paid: 15.00,
+        principal_paid: 144.49,
         reference: 'RC-2026-0002',
-        note: 'Mensualité 1 reçue'
+        note: 'Mensualité 1 reçue (dégressif)'
       }
     ];
 
@@ -401,12 +414,104 @@
     });
   }
 
+  function normalizeState(st) {
+    if (!st || typeof st !== 'object') return st;
+    st.schema_version = 2;
+    st.settings = Object.assign({
+      org_name: 'Caisse OPTA',
+      org_subtitle: 'Gestion coopérative',
+      org_phone: '+509 3700-0000',
+      org_address: 'Port-au-Prince, Haïti',
+      theme_color: '#143d2d',
+      logo_data_url: ''
+    }, st.settings || {});
+    st.sync = Object.assign({
+      endpoint: '',
+      table_name: 'caisse_opta_snapshots',
+      api_key: '',
+      workspace_id: 'default',
+      last_sync_at: ''
+    }, st.sync || {});
+    st.users = (st.users || []).map((u) => Object.assign({ active: true, role: 'Administrateur' }, u));
+    st.members = Array.isArray(st.members) ? st.members : [];
+    st.savings = Array.isArray(st.savings) ? st.savings : [];
+    st.loans = (Array.isArray(st.loans) ? st.loans : []).map((l) => Object.assign({ interest_method: 'flat' }, l));
+    st.repayments = Array.isArray(st.repayments) ? st.repayments : [];
+    st.audit = Array.isArray(st.audit) ? st.audit : [];
+    st.counters = Object.assign({ member: 0, saving: 0, loan: 0, receipt: 0 }, st.counters || {});
+    return st;
+  }
+
+  function mergeById(localArr, incomingArr, keepIncoming) {
+    const map = new Map();
+    for (const item of (localArr || [])) {
+      const k = item.id || item.username;
+      if (k) map.set(k, item);
+    }
+    let added = 0;
+    let updated = 0;
+    for (const item of (incomingArr || [])) {
+      const k = item.id || item.username;
+      if (!k) continue;
+      if (!map.has(k)) {
+        map.set(k, item);
+        added++;
+      } else if (keepIncoming) {
+        const cur = map.get(k);
+        const curTs = cur.updated_at || cur.at || '';
+        const incTs = item.updated_at || item.at || '';
+        if (incTs > curTs) {
+          map.set(k, item);
+          updated++;
+        }
+      }
+    }
+    return { list: Array.from(map.values()), added, updated };
+  }
+
+  function mergeStates(localState, incomingState) {
+    const a = normalizeState(JSON.parse(JSON.stringify(localState)));
+    const b = normalizeState(JSON.parse(JSON.stringify(incomingState)));
+    const mRes = mergeById(a.members, b.members, true);
+    const sRes = mergeById(a.savings, b.savings, false);
+    const lRes = mergeById(a.loans, b.loans, true);
+    const rRes = mergeById(a.repayments, b.repayments, false);
+    const uRes = mergeById(a.users, b.users, false);
+    const aRes = mergeById(a.audit, b.audit, false);
+
+    a.members = mRes.list;
+    a.savings = sRes.list;
+    a.loans = lRes.list;
+    a.repayments = rRes.list;
+    a.users = uRes.list;
+    a.audit = aRes.list.sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime()).slice(0, 1500);
+    a.counters = {
+      member: Math.max(a.counters.member || 0, b.counters.member || 0, a.members.length),
+      saving: Math.max(a.counters.saving || 0, b.counters.saving || 0, a.savings.length),
+      loan: Math.max(a.counters.loan || 0, b.counters.loan || 0, a.loans.length),
+      receipt: Math.max(a.counters.receipt || 0, b.counters.receipt || 0, a.repayments.length)
+    };
+    a.updated_at = new Date().toISOString();
+    return {
+      state: a,
+      stats: {
+        membersAdded: mRes.added,
+        membersUpdated: mRes.updated,
+        savingsAdded: sRes.added,
+        loansAdded: lRes.added,
+        loansUpdated: lRes.updated,
+        repaymentsAdded: rRes.added,
+        usersAdded: uRes.added
+      }
+    };
+  }
+
   async function loadState() {
     // 1. IndexedDB
     try {
       const fromIdb = await idbGet();
       if (fromIdb && Array.isArray(fromIdb.members)) {
-        return { state: fromIdb, engine: 'IndexedDB' };
+        return { state: normalizeState(fromIdb), engine: 'IndexedDB' };
       }
     } catch (_) {
       // Fallback below
@@ -418,7 +523,7 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.members)) {
-          return { state: parsed, engine: 'localStorage' };
+          return { state: normalizeState(parsed), engine: 'localStorage' };
         }
       }
     } catch (_) {
@@ -427,7 +532,7 @@
 
     // 3. Memory fallback
     if (memoryFallback) {
-      return { state: memoryFallback, engine: 'Mémoire' };
+      return { state: normalizeState(memoryFallback), engine: 'Mémoire' };
     }
 
     // First launch: load rich demo state
@@ -474,6 +579,8 @@
     hashPassword,
     loadState,
     saveState,
+    normalizeState,
+    mergeStates,
     createEmptyState,
     createDemoState,
     validateBackup

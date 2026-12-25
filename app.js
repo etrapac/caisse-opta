@@ -108,6 +108,12 @@
   }
 
   function downloadFile(filename, content, mime) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') {
+      try {
+        window.AndroidBridge.saveFile(filename, content, mime);
+        return;
+      } catch (_) {}
+    }
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -262,15 +268,42 @@
   function buildLoanSchedule(loan) {
     const n = Math.max(1, parseInt(loan.term_months, 10) || 1);
     const principal = round2(loan.principal);
-    const interest = round2(principal * (Number(loan.rate) / 100));
-    const total = round2(principal + interest);
+    const ratePct = Math.max(0, Number(loan.rate) || 0);
+    const method = loan.interest_method === 'declining' ? 'declining' : 'flat';
+    const schedule = [];
 
+    if (method === 'declining') {
+      const r = ratePct / 100;
+      const pmt = r === 0
+        ? principal / n
+        : (principal * r) / (1 - Math.pow(1 + r, -n));
+      let balance = principal;
+      let totalInterest = 0;
+
+      for (let i = 1; i <= n; i++) {
+        const intr = round2(balance * r);
+        const cap = i === n ? round2(balance) : round2(Math.min(balance, pmt - intr));
+        balance = round2(Math.max(0, balance - cap));
+        totalInterest = round2(totalInterest + intr);
+        const due = i === n && loan.due_date ? loan.due_date : DB.addMonthsISO(loan.start_date, i);
+        schedule.push({
+          number: i,
+          due_date: due,
+          principal: cap,
+          interest: intr,
+          total: round2(cap + intr)
+        });
+      }
+      return { principal, interest: totalInterest, total: round2(principal + totalInterest), method, schedule };
+    }
+
+    const interest = round2(principal * (ratePct / 100));
+    const total = round2(principal + interest);
     const baseCap = Math.floor((principal / n) * 100) / 100;
     const baseInt = Math.floor((interest / n) * 100) / 100;
 
     let capAcc = 0;
     let intAcc = 0;
-    const schedule = [];
     for (let i = 1; i <= n; i++) {
       const cap = i === n ? round2(principal - capAcc) : baseCap;
       const intr = i === n ? round2(interest - intAcc) : baseInt;
@@ -285,7 +318,7 @@
         total: round2(cap + intr)
       });
     }
-    return { principal, interest, total, schedule };
+    return { principal, interest, total, method, schedule };
   }
 
   function computeLoanSummary(loan) {
@@ -402,8 +435,10 @@
     const user = (state.users || []).find(
       (u) => u.username.toLowerCase() === username.toLowerCase()
     );
-    if (!user) {
-      errEl.textContent = 'Identifiant ou mot de passe incorrect.';
+    if (!user || user.active === false) {
+      errEl.textContent = user && user.active === false
+        ? 'Ce compte utilisateur est suspendu.'
+        : 'Identifiant ou mot de passe incorrect.';
       errEl.classList.remove('hidden');
       return;
     }
@@ -424,10 +459,50 @@
     $('#pwdAccountLabel').textContent = user.username;
     $('#password').value = '';
 
-    await logAudit('auth', 'Connexion', `Connexion réussie (${user.username})`);
+    await logAudit('auth', 'Connexion', `Connexion réussie (${user.username} · ${user.role || 'Administrateur'})`);
     checkDefaultPwdBanner();
+    applyRoleVisibility();
     navigate('dashboard');
-    toast(`Bienvenue, ${user.username}`);
+    toast(`Bienvenue, ${user.display_name || user.username}`);
+  }
+
+  function hasRole(...roles) {
+    const r = (currentUser && currentUser.role) || 'Administrateur';
+    return r === 'Administrateur' || roles.includes(r);
+  }
+
+  function can(perm) {
+    if (!currentUser) return false;
+    const role = currentUser.role || 'Administrateur';
+    if (role === 'Administrateur') return true;
+    const matrix = {
+      manage_members: ['Trésorier', 'Caissier'],
+      manage_savings: ['Trésorier', 'Caissier'],
+      submit_loan: ['Trésorier', 'Caissier', 'Comité de crédit'],
+      decide_loan: ['Comité de crédit'],
+      repay_loan: ['Trésorier', 'Caissier'],
+      view_audit: ['Trésorier', 'Comité de crédit'],
+      manage_users: [],
+      manage_branding: [],
+      reset_data: [],
+      backup: ['Trésorier']
+    };
+    return (matrix[perm] || []).includes(role);
+  }
+
+  function applyRoleVisibility() {
+    const toggle = (sel, show) => {
+      const el = $(sel);
+      if (el) el.classList.toggle('hidden', !show);
+    };
+    toggle('#usersPanel', can('manage_users'));
+    toggle('#orgForm', can('manage_branding'));
+    toggle('#backupPanel', can('backup'));
+    toggle('#syncPanel', can('backup'));
+    toggle('#toggleSavingForm', can('manage_savings'));
+    toggle('#quickSavingBtn', can('manage_savings'));
+    toggle('#toggleMemberForm', can('manage_members'));
+    toggle('#toggleLoanForm', can('submit_loan'));
   }
 
   function checkDefaultPwdBanner() {
@@ -478,10 +553,47 @@
     $('#confirmOverlay').classList.add('hidden');
   }
 
+  function shadeHex(hex, percent) {
+    const clean = (hex || '#143d2d').replace('#', '');
+    if (clean.length !== 6) return hex;
+    const num = parseInt(clean, 16);
+    const r = Math.min(255, Math.max(0, Math.round(((num >> 16) & 255) * (1 + percent))));
+    const g = Math.min(255, Math.max(0, Math.round(((num >> 8) & 255) * (1 + percent))));
+    const b = Math.min(255, Math.max(0, Math.round((num & 255) * (1 + percent))));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  function tintHex(hex, ratio) {
+    const clean = (hex || '#143d2d').replace('#', '');
+    if (clean.length !== 6) return '#e7f1ec';
+    const num = parseInt(clean, 16);
+    const r = Math.round(((num >> 16) & 255) * ratio + 255 * (1 - ratio));
+    const g = Math.round(((num >> 8) & 255) * ratio + 255 * (1 - ratio));
+    const b = Math.round((num & 255) * ratio + 255 * (1 - ratio));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
   /* ==================== RENDU GLOBAL ==================== */
   function renderBrand() {
     const s = state.settings || {};
     const name = s.org_name || 'Caisse OPTA';
+    const color = /^#[0-9a-fA-F]{6}$/.test(s.theme_color || '') ? s.theme_color : '#143d2d';
+    const root = document.documentElement;
+    root.style.setProperty('--brand', color);
+    root.style.setProperty('--brand-dark', shadeHex(color, -0.32));
+    root.style.setProperty('--brand-mid', shadeHex(color, 0.22));
+    root.style.setProperty('--brand-soft', tintHex(color, 0.1));
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', color);
+
+    const logoDefaultSvg = `<svg viewBox="0 0 40 40" width="22" height="22" aria-hidden="true"><circle cx="20" cy="20" r="14" fill="none" stroke="#e2bf63" stroke-width="3.6" stroke-dasharray="68 18" stroke-linecap="round" transform="rotate(-35 20 20)"/><circle cx="20" cy="20" r="8" fill="none" stroke="#f7f5ef" stroke-width="2.4"/><circle cx="30" cy="10" r="2.2" fill="#e2bf63"/></svg>`;
+    const logoHtml = s.logo_data_url
+      ? `<img src="${esc(s.logo_data_url)}" alt="${esc(name)}" class="brand-logo-img">`
+      : logoDefaultSvg;
+    $$('.logo').forEach((el) => { el.innerHTML = logoHtml; });
+    const prev = $('#orgLogoPreview');
+    if (prev) prev.innerHTML = s.logo_data_url ? `<img src="${esc(s.logo_data_url)}" alt="Logo" class="brand-logo-img">` : esc(name.slice(0, 1).toUpperCase());
+
     $('#sidebarOrgName').textContent = name;
     $('#sidebarOrgSub').textContent = s.org_subtitle || 'Gestion coopérative';
     $('#footerText').textContent = `© ${name} · Gestion coopérative locale`;
@@ -1121,12 +1233,31 @@
     const rate = Number($('#loanRate').value) || 0;
     const term = Math.max(1, parseInt($('#loanTerm').value, 10) || 1);
     const cur = $('#loanCurrency').value || 'HTG';
-    const interest = round2(principal * (rate / 100));
-    const total = round2(principal + interest);
-    const inst = round2(total / term);
-    $('#prevInterest').textContent = fmtMoney(interest, cur);
-    $('#prevTotal').textContent = fmtMoney(total, cur);
-    $('#prevInstallment').textContent = fmtMoney(inst, cur);
+    const method = ($('#loanInterestMethod') && $('#loanInterestMethod').value) || 'flat';
+
+    const preview = buildLoanSchedule({
+      principal,
+      rate,
+      term_months: term,
+      interest_method: method,
+      start_date: $('#loanStart').value || DB.todayISO(),
+      due_date: $('#loanDue').value || DB.todayISO()
+    });
+    const firstInst = preview.schedule.length ? preview.schedule[0].total : 0;
+
+    if ($('#loanRateLabel')) {
+      $('#loanRateLabel').textContent = method === 'declining'
+        ? 'Taux mensuel dégressif (%) *'
+        : 'Taux d’intérêt fixe (%) *';
+    }
+    if ($('#prevInterestLabel')) {
+      $('#prevInterestLabel').textContent = method === 'declining'
+        ? 'Total intérêts dégressifs'
+        : 'Intérêt fixe';
+    }
+    $('#prevInterest').textContent = fmtMoney(preview.interest, cur);
+    $('#prevTotal').textContent = fmtMoney(preview.total, cur);
+    $('#prevInstallment').textContent = fmtMoney(firstInst, cur);
 
     const pType = $('#loanPenaltyType').value;
     $('#loanPenaltyLabel').textContent = pType === 'percent'
@@ -1160,9 +1291,11 @@
       return;
     }
 
+    const canDecide = can('decide_loan');
     tbody.innerHTML = list.map((l) => {
       const sum = computeLoanSummary(l);
       const bc = statusBadgeClass(sum.displayStatus);
+      const methodTag = l.interest_method === 'declining' ? 'dégr./m' : 'fixe';
       return `
         <tr>
           <td class="nowrap"><span class="code-mono">${esc(l.reference)}</span></td>
@@ -1173,14 +1306,14 @@
           <td class="num">${fmtMoney(sum.principal, l.currency)}</td>
           <td class="num">
             <span>${fmtMoney(sum.interest, l.currency)}</span>
-            <span class="cell-sub">${esc(l.rate)}% · ${l.term_months} m.</span>
+            <span class="cell-sub">${esc(l.rate)}% ${methodTag} · ${l.term_months} m.</span>
           </td>
           <td class="num"><strong>${fmtMoney(sum.total, l.currency)}</strong></td>
           <td class="num ${sum.isOverdue ? 'text-danger' : ''}">${l.status === 'Refusé' ? '—' : fmtMoney(sum.totalRemainingWithPenalty, l.currency)}</td>
           <td class="nowrap"><span class="badge ${bc}">${esc(sum.displayStatus)}</span></td>
           <td class="right">
             <div class="cell-actions">
-              ${l.status === 'En attente' ? `
+              ${l.status === 'En attente' && canDecide ? `
                 <button type="button" class="btn btn-ok-outline btn-xs" data-decide-loan="${esc(l.id)}" data-decision="Approuvé">Valider</button>
                 <button type="button" class="btn btn-danger-outline btn-xs" data-decide-loan="${esc(l.id)}" data-decision="Refusé">Refuser</button>
               ` : ''}
@@ -1194,6 +1327,10 @@
 
   async function handleLoanSubmit(e) {
     e.preventDefault();
+    if (!can('submit_loan')) {
+      toast('Votre rôle ne permet pas de soumettre un crédit.', 'error');
+      return;
+    }
     const fd = new FormData(e.target);
     const member_id = fd.get('member_id');
     if (!member_id || !memberById(member_id)) {
@@ -1203,6 +1340,7 @@
 
     const principal = round2(fd.get('principal'));
     const rate = round2(fd.get('rate'));
+    const interest_method = fd.get('interest_method') === 'declining' ? 'declining' : 'flat';
     const term_months = Math.max(1, parseInt(fd.get('term_months'), 10) || 1);
     const start_date = fd.get('start_date') || DB.todayISO();
     const due_date = fd.get('due_date') || DB.addMonthsISO(start_date, term_months);
@@ -1214,6 +1352,7 @@
       principal,
       currency: fd.get('currency') || 'HTG',
       rate,
+      interest_method,
       term_months,
       start_date,
       due_date,
@@ -1226,14 +1365,15 @@
       decision_note: '',
       decided_by: '',
       decided_at: '',
-      created_at: DB.todayISO()
+      created_at: DB.todayISO(),
+      updated_at: new Date().toISOString()
     };
 
     state.loans.push(loan);
     await logAudit(
       'loan',
       'Demande de crédit',
-      `${loan.reference} — ${memberName(member_id)} (${fmtMoney(principal, loan.currency)}, ${rate}%, ${term_months} mois)`
+      `${loan.reference} — ${memberName(member_id)} (${fmtMoney(principal, loan.currency)}, ${rate}% ${interest_method === 'declining' ? 'dégressif/mois' : 'fixe'}, ${term_months} mois)`
     );
 
     e.target.reset();
@@ -1243,12 +1383,16 @@
   }
 
   async function decideLoan(loanId, decision) {
+    if (!can('decide_loan')) {
+      toast('Seul le Comité de crédit ou l’Administrateur peut statuer.', 'error');
+      return;
+    }
     const loan = state.loans.find((l) => l.id === loanId);
     if (!loan) return;
     const isApprove = decision === 'Approuvé';
     const note = await askConfirm({
       title: isApprove ? `Approuver ${loan.reference} ?` : `Refuser ${loan.reference} ?`,
-      message: `${memberName(loan.member_id)} — Capital demandé : ${fmtMoney(loan.principal, loan.currency)} (${loan.term_months} mois à ${loan.rate}%).`,
+      message: `${memberName(loan.member_id)} — Capital demandé : ${fmtMoney(loan.principal, loan.currency)} (${loan.term_months} mois à ${loan.rate}% ${loan.interest_method === 'declining' ? 'dégressif/mois' : 'fixe'}).`,
       okText: isApprove ? 'Approuver le crédit' : 'Refuser le crédit',
       danger: !isApprove,
       input: true,
@@ -1261,6 +1405,7 @@
     loan.decision_note = note || '';
     loan.decided_by = currentUser ? currentUser.username : 'admin';
     loan.decided_at = DB.todayISO();
+    loan.updated_at = new Date().toISOString();
 
     await logAudit(
       'loan',
@@ -1281,7 +1426,7 @@
     activeLoanId = loanId;
     const sum = computeLoanSummary(loan);
     const bc = statusBadgeClass(sum.displayStatus);
-    const canRepay = loan.status === 'Approuvé' && sum.totalRemainingWithPenalty > 0.009;
+    const canRepay = can('repay_loan') && loan.status === 'Approuvé' && sum.totalRemainingWithPenalty > 0.009;
 
     $('#loanModalTitle').textContent = `${loan.reference} — ${memberName(loan.member_id)}`;
     $('#loanModalBody').innerHTML = `
@@ -1293,7 +1438,7 @@
 
       <div class="ledger-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="ledger-balance"><small>Capital initial</small><strong class="money" style="font-size:16px">${fmtMoney(sum.principal, loan.currency)}</strong></div>
-        <div class="ledger-balance"><small>Intérêt fixe (${esc(loan.rate)}%)</small><strong class="money" style="font-size:16px">${fmtMoney(sum.interest, loan.currency)}</strong></div>
+        <div class="ledger-balance"><small>${loan.interest_method === 'declining' ? 'Intérêts dégressifs' : 'Intérêt fixe'} (${esc(loan.rate)}%${loan.interest_method === 'declining' ? '/m' : ''})</small><strong class="money" style="font-size:16px">${fmtMoney(sum.interest, loan.currency)}</strong></div>
         <div class="ledger-balance"><small>Déjà payé</small><strong class="money text-ok" style="font-size:16px">${fmtMoney(sum.paidTotal, loan.currency)}</strong></div>
         <div class="ledger-balance"><small>Reste dû</small><strong class="money ${sum.isOverdue ? 'text-danger' : 'text-primary'}" style="font-size:16px">${loan.status === 'Refusé' ? '—' : fmtMoney(sum.totalRemainingWithPenalty, loan.currency)}</strong></div>
       </div>
@@ -1471,13 +1616,149 @@
   }
 
   /* ==================== PARAMÈTRES & SAUVEGARDES ==================== */
+  function renderUsers() {
+    const tbody = $('#usersRows');
+    if (!tbody) return;
+    tbody.innerHTML = (state.users || []).map((u) => {
+      const active = u.active !== false;
+      const isSelf = currentUser && currentUser.username === u.username;
+      return `
+        <tr>
+          <td><span class="code-mono">${esc(u.username)}</span></td>
+          <td><strong>${esc(u.display_name || u.username)}</strong></td>
+          <td><span class="badge badge-brand">${esc(u.role || 'Administrateur')}</span></td>
+          <td><span class="badge ${active ? 'badge-ok' : 'badge-muted'}">${active ? 'Actif' : 'Suspendu'}</span></td>
+          <td class="right">
+            <div class="cell-actions">
+              ${!isSelf ? `
+                <button type="button" class="btn btn-outline btn-xs" data-toggle-user="${esc(u.username)}">${active ? 'Suspendre' : 'Activer'}</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-delete-user="${esc(u.username)}">Suppr.</button>
+              ` : '<span class="cell-sub">Connecté</span>'}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
   function renderSettings() {
     const s = state.settings || {};
+    const sy = state.sync || {};
     $('#orgNameInput').value = s.org_name || 'Caisse OPTA';
     $('#orgSubInput').value = s.org_subtitle || '';
     $('#orgPhoneInput').value = s.org_phone || '';
     $('#orgAddrInput').value = s.org_address || '';
-    $('#storageStats').textContent = `Moteur : ${storageEngine} · ${state.members.length} membre(s), ${state.savings.length} opération(s) d’épargne, ${state.loans.length} crédit(s), ${(state.repayments || []).length} remboursement(s), ${state.audit.length} entrée(s) d’audit · Dernière mise à jour : ${fmtDateTime(state.updated_at)}.`;
+    const color = s.theme_color || '#143d2d';
+    if ($('#orgColorInput')) $('#orgColorInput').value = color;
+    $$('#themeSwatches .swatch-btn').forEach((b) => b.classList.toggle('active', b.dataset.theme.toLowerCase() === color.toLowerCase()));
+
+    if ($('#syncEndpoint')) $('#syncEndpoint').value = sy.endpoint || '';
+    if ($('#syncTable')) $('#syncTable').value = sy.table_name || 'caisse_opta_snapshots';
+    if ($('#syncWorkspace')) $('#syncWorkspace').value = sy.workspace_id || 'default';
+    if ($('#syncApiKey')) $('#syncApiKey').value = sy.api_key || '';
+    if ($('#cloudSyncStatus')) {
+      $('#cloudSyncStatus').textContent = sy.endpoint
+        ? (sy.last_sync_at ? `Dernière synchro : ${fmtDateTime(sy.last_sync_at)}` : 'Connecteur configuré — prêt à synchroniser.')
+        : 'Non configuré (mode local actif).';
+    }
+
+    renderUsers();
+    applyRoleVisibility();
+    $('#storageStats').textContent = `Moteur : ${storageEngine} · ${state.members.length} membre(s), ${state.savings.length} opération(s) d’épargne, ${state.loans.length} crédit(s), ${(state.repayments || []).length} remboursement(s), ${(state.users || []).length} utilisateur(s), ${state.audit.length} entrée(s) d’audit · Dernière mise à jour : ${fmtDateTime(state.updated_at)}.`;
+  }
+
+  async function handleMergeBackup(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!DB.validateBackup(parsed)) {
+        toast('Fichier JSON invalide pour la fusion.', 'error');
+        return;
+      }
+      const { state: merged, stats } = DB.mergeStates(state, parsed);
+      state = merged;
+      await logAudit(
+        'system',
+        'Fusion multi-appareils',
+        `+${stats.membersAdded} membre(s), +${stats.savingsAdded} épargne(s), +${stats.loansAdded} crédit(s), +${stats.repaymentsAdded} paiement(s) fusionnés depuis ${file.name}.`
+      );
+      renderAll();
+      toast(`Fusion réussie : +${stats.membersAdded} membre(s), +${stats.savingsAdded} op., +${stats.loansAdded} crédit(s).`);
+    } catch (_) {
+      toast('Impossible de fusionner ce fichier JSON.', 'error');
+    } finally {
+      if ($('#mergeBackupInput')) $('#mergeBackupInput').value = '';
+    }
+  }
+
+  async function handleCloudPush() {
+    const sy = state.sync || {};
+    if (!sy.endpoint || !sy.api_key) {
+      toast('Renseignez d’abord l’URL REST et la clé API.', 'warn');
+      return;
+    }
+    try {
+      const base = sy.endpoint.replace(/\/+$/, '');
+      const table = sy.table_name || 'caisse_opta_snapshots';
+      const wid = sy.workspace_id || 'default';
+      const url = `${base}/${encodeURIComponent(table)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': sy.api_key,
+          'Authorization': `Bearer ${sy.api_key}`,
+          'Prefer': 'resolution=merge-duplicates'
+        },
+        body: JSON.stringify({
+          workspace_id: wid,
+          updated_at: new Date().toISOString(),
+          payload: state
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      state.sync.last_sync_at = new Date().toISOString();
+      await logAudit('system', 'Synchro Cloud →', `Instantané envoyé vers ${wid}`);
+      renderSettings();
+      toast('Données envoyées vers le Cloud.');
+    } catch (err) {
+      toast(`Échec envoi Cloud : ${err.message}`, 'error');
+    }
+  }
+
+  async function handleCloudPull() {
+    const sy = state.sync || {};
+    if (!sy.endpoint || !sy.api_key) {
+      toast('Renseignez d’abord l’URL REST et la clé API.', 'warn');
+      return;
+    }
+    try {
+      const base = sy.endpoint.replace(/\/+$/, '');
+      const table = sy.table_name || 'caisse_opta_snapshots';
+      const wid = sy.workspace_id || 'default';
+      const url = `${base}/${encodeURIComponent(table)}?workspace_id=eq.${encodeURIComponent(wid)}&select=payload&limit=1`;
+      const res = await fetch(url, {
+        headers: {
+          'apikey': sy.api_key,
+          'Authorization': `Bearer ${sy.api_key}`
+        }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const rows = await res.json();
+      if (!rows || !rows.length || !rows[0].payload) {
+        toast('Aucun instantané trouvé sur ce workspace.', 'warn');
+        return;
+      }
+      const { state: merged, stats } = DB.mergeStates(state, rows[0].payload);
+      state = merged;
+      state.sync.last_sync_at = new Date().toISOString();
+      await logAudit('system', 'Synchro Cloud ←', `Fusion Cloud : +${stats.membersAdded} membre(s), +${stats.savingsAdded} épargne(s), +${stats.loansAdded} crédit(s).`);
+      renderAll();
+      toast(`Cloud récupéré : +${stats.membersAdded} membre(s), +${stats.savingsAdded} op.`);
+    } catch (err) {
+      toast(`Échec récupération Cloud : ${err.message}`, 'error');
+    }
   }
 
   async function doBackup() {
@@ -1683,7 +1964,8 @@
     });
     $('#closeLoanForm').addEventListener('click', () => $('#loanForm').classList.add('hidden'));
     $('#cancelLoanForm').addEventListener('click', () => $('#loanForm').classList.add('hidden'));
-    ['#loanPrincipal', '#loanRate', '#loanTerm', '#loanCurrency', '#loanPenaltyType'].forEach((s) => {
+    ['#loanPrincipal', '#loanRate', '#loanTerm', '#loanCurrency', '#loanInterestMethod', '#loanPenaltyType'].forEach((s) => {
+      if (!$(s)) return;
       $(s).addEventListener('input', () => { if (s === '#loanTerm') syncLoanDueDate(); updateLoanPreview(); });
       $(s).addEventListener('change', () => { if (s === '#loanTerm') syncLoanDueDate(); updateLoanPreview(); });
     });
@@ -1714,22 +1996,131 @@
       );
     });
 
-    // Settings
+    // Settings: branding & theme
+    $$('#themeSwatches .swatch-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const color = btn.dataset.theme;
+        $('#orgColorInput').value = color;
+        $$('#themeSwatches .swatch-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        state.settings.theme_color = color;
+        renderBrand();
+      });
+    });
+    $('#orgColorInput').addEventListener('input', (e) => {
+      state.settings.theme_color = e.target.value;
+      $$('#themeSwatches .swatch-btn').forEach((b) => b.classList.remove('active'));
+      renderBrand();
+    });
+    $('#orgLogoInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          const canvas = document.createElement('canvas');
+          const size = 128;
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const scale = Math.max(size / img.width, size / img.height);
+          const sw = img.width * scale;
+          const sh = img.height * scale;
+          ctx.drawImage(img, (size - sw) / 2, (size - sh) / 2, sw, sh);
+          state.settings.logo_data_url = canvas.toDataURL('image/png', 0.9);
+          await persist();
+          renderBrand();
+          toast('Logo personnalisé mis à jour.');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+    $('#resetLogoBtn').addEventListener('click', async () => {
+      state.settings.logo_data_url = '';
+      await persist();
+      renderBrand();
+      toast('Logo par défaut restauré.');
+    });
+
     $('#orgForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      state.settings = {
+      if (!can('manage_branding')) {
+        toast('Réservé à l’Administrateur.', 'error');
+        return;
+      }
+      state.settings = Object.assign({}, state.settings, {
         org_name: $('#orgNameInput').value.trim() || 'Caisse OPTA',
         org_subtitle: $('#orgSubInput').value.trim(),
         org_phone: $('#orgPhoneInput').value.trim(),
-        org_address: $('#orgAddrInput').value.trim()
-      };
-      await logAudit('system', 'Identité modifiée', `Paramètres mis à jour : ${state.settings.org_name}`);
+        org_address: $('#orgAddrInput').value.trim(),
+        theme_color: $('#orgColorInput').value || '#143d2d'
+      });
+      await logAudit('system', 'Identité & thème modifiés', `Paramètres mis à jour : ${state.settings.org_name} (${state.settings.theme_color})`);
       renderBrand();
-      toast('Identité de la coopérative enregistrée.');
+      toast('Identité et thème enregistrés.');
     });
     $('#passwordForm').addEventListener('submit', handlePasswordChange);
 
+    // Users & Roles CRUD
+    $('#userForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!can('manage_users')) {
+        toast('Réservé à l’Administrateur.', 'error');
+        return;
+      }
+      const username = $('#newUserUsername').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      const display_name = $('#newUserDisplay').value.trim();
+      const role = $('#newUserRole').value;
+      const pwd = $('#newUserPassword').value;
+      if (!username || !display_name || pwd.length < 6) {
+        toast('Vérifiez l’identifiant, le nom et le mot de passe (min. 6).', 'error');
+        return;
+      }
+      if ((state.users || []).some((u) => u.username.toLowerCase() === username)) {
+        toast('Cet identifiant existe déjà.', 'error');
+        return;
+      }
+      const salt = DB.makeSalt();
+      const password_hash = await DB.hashPassword(pwd, salt);
+      state.users.push({
+        id: DB.uid('USR'),
+        username,
+        display_name,
+        role,
+        active: true,
+        salt,
+        password_hash,
+        must_change_password: false,
+        created_at: new Date().toISOString()
+      });
+      await logAudit('auth', 'Nouvel utilisateur', `${username} (${display_name}) — Rôle : ${role}`);
+      e.target.reset();
+      renderUsers();
+      toast(`Compte ${username} (${role}) créé.`);
+    });
+
+    // Multi-device Sync
+    $('#mergeBackupInput').addEventListener('change', (e) => handleMergeBackup(e.target.files[0]));
+    $('#cloudSyncForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      state.sync = {
+        endpoint: $('#syncEndpoint').value.trim(),
+        table_name: $('#syncTable').value.trim() || 'caisse_opta_snapshots',
+        workspace_id: $('#syncWorkspace').value.trim() || 'default',
+        api_key: $('#syncApiKey').value.trim(),
+        last_sync_at: (state.sync && state.sync.last_sync_at) || ''
+      };
+      await logAudit('system', 'Config Cloud Sync', `Workspace : ${state.sync.workspace_id}`);
+      renderSettings();
+      toast('Configuration Cloud enregistrée.');
+    });
+    $('#cloudPushBtn').addEventListener('click', handleCloudPush);
+    $('#cloudPullBtn').addEventListener('click', handleCloudPull);
+
     $('#seedDemoBtn').addEventListener('click', async () => {
+      if (!can('reset_data')) { toast('Réservé à l’Administrateur.', 'error'); return; }
       const ok = await askConfirm({
         title: 'Charger les données de démonstration ?',
         message: 'Les données actuelles seront remplacées par le jeu d’exemple (5 membres, opérations HTG/USD, 3 crédits). Vos comptes utilisateurs seront conservés.',
@@ -1743,6 +2134,7 @@
     });
 
     $('#wipeDataBtn').addEventListener('click', async () => {
+      if (!can('reset_data')) { toast('Réservé à l’Administrateur.', 'error'); return; }
       const ok = await askConfirm({
         title: 'Réinitialiser la base à zéro ?',
         message: 'Tous les membres, opérations d’épargne, crédits et remboursements seront supprimés. Faites d’abord une sauvegarde JSON si nécessaire.',
@@ -1756,23 +2148,30 @@
       toast('Base réinitialisée. Prête pour un démarrage à zéro.');
     });
 
+    const triggerPrint = () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.printPage === 'function') {
+        try { window.AndroidBridge.printPage(); return; } catch (_) {}
+      }
+      window.print();
+    };
+
     // Drawers & Modals close
     $('#closeMemberDrawer').addEventListener('click', () => $('#memberDrawerOverlay').classList.add('hidden'));
     $('#memberDrawerOverlay').addEventListener('click', (e) => { if (e.target === $('#memberDrawerOverlay')) e.currentTarget.classList.add('hidden'); });
-    $('#printMemberBtn').addEventListener('click', () => window.print());
+    $('#printMemberBtn').addEventListener('click', triggerPrint);
 
     $('#closeLoanModal').addEventListener('click', () => $('#loanModalOverlay').classList.add('hidden'));
     $('#loanModalOverlay').addEventListener('click', (e) => { if (e.target === $('#loanModalOverlay')) e.currentTarget.classList.add('hidden'); });
-    $('#printLoanBtn').addEventListener('click', () => window.print());
+    $('#printLoanBtn').addEventListener('click', triggerPrint);
 
     $('#closeReceiptModal').addEventListener('click', () => $('#receiptOverlay').classList.add('hidden'));
     $('#receiptCloseBtn').addEventListener('click', () => $('#receiptOverlay').classList.add('hidden'));
     $('#receiptOverlay').addEventListener('click', (e) => { if (e.target === $('#receiptOverlay')) e.currentTarget.classList.add('hidden'); });
-    $('#printReceiptBtn').addEventListener('click', () => window.print());
+    $('#printReceiptBtn').addEventListener('click', triggerPrint);
 
     // Delegated dynamic actions
-    document.body.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-open-member],[data-edit-member],[data-edit-member-drawer],[data-quick-member-op],[data-quick-member-loan],[data-open-receipt],[data-open-loan],[data-decide-loan],[data-pay-receipt]');
+    document.body.addEventListener('click', async (e) => {
+      const el = e.target.closest('[data-open-member],[data-edit-member],[data-edit-member-drawer],[data-quick-member-op],[data-quick-member-loan],[data-open-receipt],[data-open-loan],[data-decide-loan],[data-pay-receipt],[data-toggle-user],[data-delete-user]');
       if (!el) return;
 
       if (el.dataset.openMember) openMemberDrawer(el.dataset.openMember);
@@ -1812,6 +2211,29 @@
           const loan = state.loans.find((l) => l.id === pay.loan_id);
           if (loan) openPaymentReceiptModal(loan, pay);
         }
+      } else if (el.dataset.toggleUser) {
+        if (!can('manage_users')) return;
+        const u = (state.users || []).find((x) => x.username === el.dataset.toggleUser);
+        if (u) {
+          u.active = u.active === false;
+          await logAudit('auth', u.active ? 'Utilisateur activé' : 'Utilisateur suspendu', u.username);
+          renderUsers();
+          toast(`${u.username} est maintenant ${u.active ? 'actif' : 'suspendu'}.`);
+        }
+      } else if (el.dataset.deleteUser) {
+        if (!can('manage_users')) return;
+        const targetName = el.dataset.deleteUser;
+        const ok = await askConfirm({
+          title: `Supprimer le compte ${targetName} ?`,
+          message: 'Cette action retirera l’accès local de cet utilisateur.',
+          okText: 'Supprimer',
+          danger: true
+        });
+        if (!ok) return;
+        state.users = (state.users || []).filter((x) => x.username !== targetName);
+        await logAudit('auth', 'Utilisateur supprimé', targetName);
+        renderUsers();
+        toast(`Compte ${targetName} supprimé.`);
       }
     });
 

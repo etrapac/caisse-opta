@@ -584,7 +584,14 @@
                 </select>
               </div>
               <div class="field">
-                <label for="loanRate">Taux d’intérêt fixe (%) *</label>
+                <label for="loanInterestMethod">Méthode de calcul *</label>
+                <select id="loanInterestMethod" name="interest_method">
+                  <option value="flat">Intérêt fixe (capital initial)</option>
+                  <option value="declining">Intérêt dégressif (mensuel constant)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="loanRate" id="loanRateLabel">Taux d’intérêt fixe (%) *</label>
                 <input id="loanRate" name="rate" type="number" min="0" step="0.01" placeholder="Ex. 10" required>
               </div>
               <div class="field">
@@ -630,7 +637,7 @@
             </div>
 
             <div id="loanPreviewBox" class="calc-preview">
-              <div><small>Intérêt fixe</small><strong id="prevInterest" class="money">0,00 HTG</strong></div>
+              <div><small id="prevInterestLabel">Intérêt fixe</small><strong id="prevInterest" class="money">0,00 HTG</strong></div>
               <div><small>Total dû</small><strong id="prevTotal" class="money">0,00 HTG</strong></div>
               <div><small>Mensualité indicative</small><strong id="prevInstallment" class="money">0,00 HTG</strong></div>
             </div>
@@ -680,7 +687,7 @@
               </table>
             </div>
           </div>
-          <p class="hint">* Calcul indicatif : capital initial × taux (intérêt fixe réparti linéairement sur les mensualités). L’imputation des remboursements suit l’ordre : pénalités de retard → intérêts → capital. Validez la politique de taux et de pénalités avec le comité avant la mise en production.</p>
+          <p class="hint">* Deux méthodes disponibles : <strong>intérêt fixe</strong> (capital initial × taux) ou <strong>intérêt dégressif</strong> (taux mensuel appliqué sur le capital restant dû à mensualité constante). L’imputation des remboursements suit l’ordre : pénalités de retard → intérêts → capital.</p>
         </section>
 
         <!-- ==================== PAGE : JOURNAL D'AUDIT ==================== -->
@@ -738,8 +745,8 @@
 
           <div class="settings-grid">
             <form id="orgForm" class="panel">
-              <h4>Identité de la coopérative</h4>
-              <p class="panel-sub">Ces informations apparaissent sur les fiches membres, échéanciers et reçus imprimés.</p>
+              <h4>Identité &amp; apparence</h4>
+              <p class="panel-sub">Nom, logo, couleur principale et coordonnées affichées dans l’app et sur les reçus imprimés.</p>
               <div class="field">
                 <label for="orgNameInput">Nom de la caisse</label>
                 <input id="orgNameInput" name="org_name" required>
@@ -756,7 +763,31 @@
                 <label for="orgAddrInput">Adresse</label>
                 <input id="orgAddrInput" name="org_address" placeholder="Ville, Haïti">
               </div>
-              <button type="submit" class="btn btn-primary btn-sm">Enregistrer l’identité</button>
+              <div class="field">
+                <label>Couleur principale</label>
+                <div class="theme-row">
+                  <div class="color-swatches" id="themeSwatches">
+                    <button type="button" class="swatch-btn" data-theme="#143d2d" style="background:#143d2d" title="Vert forêt OPTA" aria-label="Vert forêt"></button>
+                    <button type="button" class="swatch-btn" data-theme="#123456" style="background:#123456" title="Bleu marine" aria-label="Bleu marine"></button>
+                    <button type="button" class="swatch-btn" data-theme="#5e1f28" style="background:#5e1f28" title="Bordeaux" aria-label="Bordeaux"></button>
+                    <button type="button" class="swatch-btn" data-theme="#24343d" style="background:#24343d" title="Ardoise" aria-label="Ardoise"></button>
+                    <button type="button" class="swatch-btn" data-theme="#593d1c" style="background:#593d1c" title="Terre cuite" aria-label="Terre cuite"></button>
+                  </div>
+                  <input id="orgColorInput" type="color" value="#143d2d" title="Couleur personnalisée">
+                </div>
+              </div>
+              <div class="field">
+                <label>Logo personnalisé (PNG/JPG/SVG)</label>
+                <div class="logo-upload-row">
+                  <div id="orgLogoPreview" class="logo-preview-box">O</div>
+                  <label class="btn btn-outline btn-sm file-btn">
+                    Choisir un logo
+                    <input type="file" id="orgLogoInput" accept="image/*" hidden>
+                  </label>
+                  <button type="button" class="btn btn-soft btn-sm" id="resetLogoBtn">Défaut</button>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Enregistrer l’identité &amp; le thème</button>
             </form>
 
             <form id="passwordForm" class="panel">
@@ -778,7 +809,72 @@
               <button type="submit" class="btn btn-primary btn-sm">Mettre à jour le mot de passe</button>
             </form>
 
-            <div class="panel panel-span-2">
+            <div class="panel panel-span-2" id="usersPanel">
+              <div class="panel-head">
+                <div>
+                  <h4>Utilisateurs &amp; rôles</h4>
+                  <p class="panel-sub">Contrôlez les accès : <strong>Administrateur</strong> (tout), <strong>Trésorier</strong> (épargne, remboursements, exports), <strong>Caissier</strong> (dépôts/retraits/reçus), <strong>Comité de crédit</strong> (validation/refus des crédits).</p>
+                </div>
+              </div>
+              <form id="userForm" class="user-create-grid">
+                <input id="newUserUsername" type="text" placeholder="Identifiant (ex. marie)" required>
+                <input id="newUserDisplay" type="text" placeholder="Nom affiché" required>
+                <select id="newUserRole">
+                  <option value="Caissier">Caissier</option>
+                  <option value="Trésorier">Trésorier</option>
+                  <option value="Comité de crédit">Comité de crédit</option>
+                  <option value="Administrateur">Administrateur</option>
+                </select>
+                <input id="newUserPassword" type="password" minlength="6" placeholder="Mot de passe (min. 6)" required>
+                <button type="submit" class="btn btn-primary btn-sm">+ Ajouter</button>
+              </form>
+              <div class="table-card" style="margin-top:12px">
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Identifiant</th>
+                        <th>Nom affiché</th>
+                        <th>Rôle</th>
+                        <th>Statut</th>
+                        <th class="right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="usersRows"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel panel-span-2" id="syncPanel">
+              <h4>Synchronisation multi-appareils</h4>
+              <p class="panel-sub">Fusionnez les données de plusieurs téléphones sans perte, ou connectez une table REST / Supabase optionnelle.</p>
+              <div class="sync-grid">
+                <div class="backup-item">
+                  <strong>Fusion intelligente JSON (hors-ligne)</strong>
+                  <small>Importe le fichier JSON d’un autre agent et ajoute uniquement les nouveaux membres, dépôts, retraits, crédits et paiements sans écraser les vôtres.</small>
+                  <label class="btn btn-soft btn-sm file-btn">
+                    Fusionner un fichier JSON
+                    <input type="file" id="mergeBackupInput" accept="application/json,.json" hidden>
+                  </label>
+                </div>
+                <form id="cloudSyncForm" class="backup-item">
+                  <strong>Connecteur Cloud REST / Supabase (optionnel)</strong>
+                  <input id="syncEndpoint" type="url" placeholder="https://xyz.supabase.co/rest/v1">
+                  <input id="syncTable" type="text" placeholder="caisse_opta_snapshots" value="caisse_opta_snapshots">
+                  <input id="syncWorkspace" type="text" placeholder="ID caisse (ex. opta-principal)" value="default">
+                  <input id="syncApiKey" type="password" placeholder="Clé API / Anon Key">
+                  <div class="cell-actions" style="flex-wrap:wrap">
+                    <button type="submit" class="btn btn-outline btn-xs">Enregistrer config</button>
+                    <button type="button" class="btn btn-primary btn-xs" id="cloudPushBtn">Envoyer → Cloud</button>
+                    <button type="button" class="btn btn-soft btn-xs" id="cloudPullBtn">Récupérer ← Cloud</button>
+                  </div>
+                  <small id="cloudSyncStatus">Non configuré (mode local actif).</small>
+                </form>
+              </div>
+            </div>
+
+            <div class="panel panel-span-2" id="backupPanel">
               <h4>Sauvegarde, restauration &amp; données de démonstration</h4>
               <p class="panel-sub">Toutes vos données sont stockées localement dans le navigateur (IndexedDB). Effectuez régulièrement des sauvegardes JSON pour les conserver en lieu sûr.</p>
               <div class="backup-grid">
