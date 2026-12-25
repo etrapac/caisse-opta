@@ -1,8 +1,9 @@
-# Caisse OPTA — Application PWA de gestion coopérative
+# Caisse OPTA — PWA & APK Android de gestion coopérative
 
-Application web progressive (**PWA**) hors-ligne pour la gestion des membres, de l’épargne et du crédit en **HTG** et **USD** (comptes strictement séparés).
+Application de gestion des membres, de l’épargne et du crédit en **HTG** et **USD** (comptes strictement séparés), fonctionnant **100 % hors-ligne**.
 
-- **URL d’installation (HTTPS)** : https://etrapac.github.io/caisse-opta/
+- **PWA installable (HTTPS — Android / iOS / PC)** : https://etrapac.github.io/caisse-opta/
+- **Télécharger l’APK Android (v2.0.0 — 303 Ko, Android 7.0+)** : https://etrapac.github.io/caisse-opta/download/caisse-opta-v2.0.0.apk
 
 ## Compte initial
 - **Identifiant** : `admin`
@@ -10,26 +11,19 @@ Application web progressive (**PWA**) hors-ligne pour la gestion des membres, de
 
 > Pensez à changer le mot de passe dès la première connexion dans **Paramètres → Sécurité du compte**.
 
+## Nouveautés v2.0.0
+- **APK Android autonome** : WebView native hors-ligne avec icône adaptative, sélecteur de fichiers natif, sauvegardes dans *Téléchargements/CaisseOPTA/* et impression native des reçus.
+- **Identité & thème personnalisables** : nom, slogan, téléphone, adresse, logo personnalisé et couleur principale.
+- **Utilisateurs & rôles** : *Administrateur*, *Trésorier*, *Caissier* et *Comité de crédit*.
+- **Intérêts dégressifs** : choix entre **intérêt fixe** et **intérêt dégressif mensuel** (annuité constante) avec échéancier adapté.
+- **Synchronisation multi-appareils** : fusion intelligente de sauvegardes JSON + connecteur optionnel REST / Supabase.
+
 ## Installer sur téléphone ou ordinateur
-- **Android (Chrome / Edge)** : ouvrez le lien HTTPS, puis appuyez sur **Installer l’application** dans la barre latérale (ou menu `⋮` → *Installer l’application*).
-- **iPhone / iPad (Safari)** : ouvrez le lien HTTPS → **Partager** → **Sur l’écran d’accueil**.
-- **PC (Chrome / Edge)** : cliquez sur l’icône d’installation dans la barre d’adresse ou sur **Installer l’application** dans le menu.
-
-## Structure du projet
-- `index.html` — Structure sémantique complète (connexion, tableau de bord, membres, épargne, crédits, audit, paramètres, fiches, reçus imprimables).
-- `style.css` — Design responsive (desktop, tablette, mobile avec barre de navigation basse) et feuille d’impression propre (`@media print`).
-- `db.js` — Stockage local persistant (**IndexedDB** avec fallback `localStorage` et mémoire), hachage SHA-256 salé des mots de passe, validation des sauvegardes et jeu de données de démonstration.
-- `app.js` — Logique métier complète (soldes HTG/USD séparés, contrôle des retraits, échéancier, calcul des 4 types de pénalités de retard, imputation des remboursements, graphiques SVG, exports CSV, sauvegarde/restauration JSON, journal d’audit).
-- `manifest.json`, `.nojekyll` & `icons/` — Manifeste PWA installable sur Android, iOS et bureau.
-- `sw.js` — Service Worker *cache-first* permettant un fonctionnement 100 % hors-ligne.
-
-## Lancer en local
-```bash
-python3 -m http.server 8080
-```
-Ouvrez ensuite `http://localhost:8080`.
+- **Android (APK)** : téléchargez `caisse-opta-v2.0.0.apk`, ouvrez-le et autorisez *Installer depuis cette source* si demandé.
+- **Android (PWA)** : ouvrez https://etrapac.github.io/caisse-opta/ → **Installer l’application**.
+- **iPhone / iPad (Safari)** : ouvrez le lien → **Partager** → **Sur l’écran d’accueil**.
+- **PC (Chrome / Edge)** : cliquez sur l’icône d’installation dans la barre d’adresse.
 
 ## Notes avant mise en production
-- Cette version fonctionne en **mode local sur un seul appareil** (IndexedDB). Pour un usage multi-agents synchronisé entre plusieurs appareils, un backend sécurisé (API + base de données centralisée) sera nécessaire.
-- Validez avec le comité de crédit la formule de calcul des intérêts (intérêt fixe vs dégressif) et l’ordre d’imputation des remboursements (pénalité → intérêt → capital).
-- Effectuez régulièrement des sauvegardes via **Sauvegarder (JSON)**.
+- Les données sont stockées localement sur chaque appareil (IndexedDB / localStorage). Utilisez **Paramètres → Fusion intelligente JSON** ou le connecteur Cloud REST/Supabase pour synchroniser plusieurs appareils.
+- Pensez à faire des sauvegardes régulières via **Sauvegarder (JSON)**.
