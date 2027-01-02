@@ -1,14 +1,17 @@
 /* ============================================================
-   CAISSE OPTA — Service Worker (Mode hors-ligne PWA)
+   CAISSE OPTA v3.0 — Service Worker (Mode hors-ligne PWA)
    Stratégie : Cache-first pour l’app shell local + mise à jour propre
    ============================================================ */
 
-const CACHE_NAME = 'caisse-opta-v2.0.1';
+const CACHE_NAME = 'caisse-opta-v3.0.0';
 const APP_SHELL = [
   './',
   './index.html',
   './style.css',
+  './vendor/supabase.min.js',
+  './config.js',
   './db.js',
+  './supabase-sync.js',
   './app.js',
   './manifest.json',
   './icons/icon.svg',

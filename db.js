@@ -113,7 +113,8 @@
     };
 
     return {
-      schema_version: 2,
+      schema_version: 3,
+      device_id: makeSalt().slice(0, 10).toUpperCase(),
       updated_at: new Date().toISOString(),
       settings: {
         org_name: 'Caisse OPTA',
@@ -121,8 +122,19 @@
         org_phone: '+509 3700-0000',
         org_address: 'Port-au-Prince, Haïti',
         theme_color: '#143d2d',
-        logo_data_url: ''
+        logo_data_url: '',
+        version: 1
       },
+      supabase: {
+        url: '',
+        anon_key: '',
+        org_id: 'opta-main',
+        enabled: false,
+        last_sync_at: '',
+        last_cursor: ''
+      },
+      sync_queue: [],
+      sync_conflicts: [],
       sync: {
         endpoint: '',
         table_name: 'caisse_opta_snapshots',
@@ -416,15 +428,35 @@
 
   function normalizeState(st) {
     if (!st || typeof st !== 'object') return st;
-    st.schema_version = 2;
+    st.schema_version = 3;
+    if (!st.device_id) st.device_id = makeSalt().slice(0, 10).toUpperCase();
     st.settings = Object.assign({
       org_name: 'Caisse OPTA',
       org_subtitle: 'Gestion coopérative',
       org_phone: '+509 3700-0000',
       org_address: 'Port-au-Prince, Haïti',
       theme_color: '#143d2d',
-      logo_data_url: ''
+      logo_data_url: '',
+      version: 1
     }, st.settings || {});
+    if (!st.settings.version) st.settings.version = 1;
+    st.supabase = Object.assign({
+      url: '',
+      anon_key: '',
+      org_id: 'opta-main',
+      enabled: false,
+      last_sync_at: '',
+      last_cursor: ''
+    }, st.supabase || {});
+    // Apply baked-in config.js defaults only if user hasn't configured one yet
+    if (global.OPTA_CLOUD_CONFIG && global.OPTA_CLOUD_CONFIG.supabaseUrl && !st.supabase.url) {
+      st.supabase.url = global.OPTA_CLOUD_CONFIG.supabaseUrl;
+      st.supabase.anon_key = global.OPTA_CLOUD_CONFIG.supabaseAnonKey || '';
+      st.supabase.org_id = global.OPTA_CLOUD_CONFIG.orgId || 'opta-main';
+      st.supabase.enabled = true;
+    }
+    st.sync_queue = Array.isArray(st.sync_queue) ? st.sync_queue : [];
+    st.sync_conflicts = Array.isArray(st.sync_conflicts) ? st.sync_conflicts : [];
     st.sync = Object.assign({
       endpoint: '',
       table_name: 'caisse_opta_snapshots',
@@ -433,9 +465,9 @@
       last_sync_at: ''
     }, st.sync || {});
     st.users = (st.users || []).map((u) => Object.assign({ active: true, role: 'Administrateur' }, u));
-    st.members = Array.isArray(st.members) ? st.members : [];
+    st.members = (Array.isArray(st.members) ? st.members : []).map((m) => Object.assign({ version: 1 }, m));
     st.savings = Array.isArray(st.savings) ? st.savings : [];
-    st.loans = (Array.isArray(st.loans) ? st.loans : []).map((l) => Object.assign({ interest_method: 'flat' }, l));
+    st.loans = (Array.isArray(st.loans) ? st.loans : []).map((l) => Object.assign({ interest_method: 'flat', version: 1 }, l));
     st.repayments = Array.isArray(st.repayments) ? st.repayments : [];
     st.audit = Array.isArray(st.audit) ? st.audit : [];
     st.counters = Object.assign({ member: 0, saving: 0, loan: 0, receipt: 0 }, st.counters || {});

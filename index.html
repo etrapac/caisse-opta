@@ -45,7 +45,7 @@
         </div>
         <div class="login-brand-foot">
           <span>Sauvegardes locales JSON &amp; CSV</span>
-          <span>Version PWA 2.0</span>
+          <span>Version 3.0 · Cloud &amp; Hors-ligne</span>
         </div>
       </section>
 
@@ -63,10 +63,15 @@
           <h1>Connexion</h1>
           <p class="login-subtitle">Accédez à l’espace de gestion de la coopérative</p>
 
+          <div id="loginModeTabs" class="seg-control login-tabs hidden" role="tablist" aria-label="Mode de connexion">
+            <button type="button" class="seg-btn active" data-login-mode="cloud">Cloud Supabase</button>
+            <button type="button" class="seg-btn" data-login-mode="local">Mode local</button>
+          </div>
+
           <div id="loginError" class="alert alert-danger hidden" role="alert"></div>
 
           <div class="field">
-            <label for="username">Identifiant</label>
+            <label for="username" id="loginUserLabel">Identifiant</label>
             <input id="username" name="username" type="text" value="admin" placeholder="admin" required autocomplete="username">
           </div>
 
@@ -82,12 +87,18 @@
 
           <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Se connecter</button>
 
-          <div class="login-hint">
+          <div class="login-hint" id="localCredsHint">
             <div class="login-hint-text">
               <small>Compte initial</small>
               <code>admin / OPTA-ChangeMe-2026</code>
             </div>
             <button type="button" id="fillDemoCreds" class="btn btn-soft btn-sm">Remplir</button>
+          </div>
+          <div class="login-hint hidden" id="cloudCredsHint">
+            <div class="login-hint-text">
+              <small>Authentification centrale</small>
+              <span>Synchronisation temps réel activée</span>
+            </div>
           </div>
         </form>
       </section>
@@ -180,10 +191,11 @@
           </div>
         </div>
         <div class="topbar-right">
-          <span class="pill pill-status" id="modePill" title="Stockage local sur cet appareil">
-            <span class="status-dot"></span>
+          <button type="button" class="pill pill-status" id="modePill" title="Voir l’état de connexion et de synchronisation">
+            <span class="status-dot" id="modeDot"></span>
             <span id="modePillText">Mode local</span>
-          </span>
+            <span class="sync-badge hidden" id="syncBadgeCount">0</span>
+          </button>
           <button type="button" class="btn btn-primary btn-sm topbar-cta" id="quickSavingBtn">+ Opération</button>
         </div>
       </header>
@@ -847,30 +859,40 @@
             </div>
 
             <div class="panel panel-span-2" id="syncPanel">
-              <h4>Synchronisation multi-appareils</h4>
-              <p class="panel-sub">Fusionnez les données de plusieurs téléphones sans perte, ou connectez une table REST / Supabase optionnelle.</p>
+              <div class="panel-head">
+                <div>
+                  <h4>Synchronisation Cloud temps réel (Supabase PostgreSQL + Realtime)</h4>
+                  <p class="panel-sub">Partagez une base centrale sécurisée (RLS, transactions atomiques, anti-doublon) entre Android, tablette et Windows. Fonctionne 100 % hors-ligne avec file d’attente automatique.</p>
+                </div>
+                <button type="button" class="btn btn-soft btn-xs" id="openSyncCenterBtn">Centre de synchro</button>
+              </div>
               <div class="sync-grid">
+                <form id="supabaseConfigForm" class="backup-item">
+                  <strong>Connexion Supabase (temps réel)</strong>
+                  <input id="sbUrlInput" type="url" placeholder="https://votre-projet.supabase.co" autocomplete="off">
+                  <input id="sbKeyInput" type="password" placeholder="Clé publique (anon / publishable key)" autocomplete="off">
+                  <input id="sbOrgInput" type="text" placeholder="ID organisation (ex. opta-main)" value="opta-main">
+                  <div class="cell-actions" style="flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-xs" id="sbTestBtn">Tester</button>
+                    <button type="submit" class="btn btn-primary btn-xs">Activer Supabase</button>
+                    <button type="button" class="btn btn-danger-outline btn-xs" id="sbDisableBtn">Mode local</button>
+                  </div>
+                  <div class="cell-actions" style="flex-wrap:wrap;margin-top:4px">
+                    <button type="button" class="btn btn-soft btn-xs" id="sbSyncNowBtn">Synchroniser maintenant</button>
+                    <button type="button" class="btn btn-outline btn-xs" id="sbMigrateBtn">Migrer local → Cloud</button>
+                  </div>
+                  <small id="sbStatusText">Non configuré — mode local actif. Déployez <code>supabase/schema.sql</code> une seule fois dans votre projet Supabase.</small>
+                </form>
+
                 <div class="backup-item">
                   <strong>Fusion intelligente JSON (hors-ligne)</strong>
-                  <small>Importe le fichier JSON d’un autre agent et ajoute uniquement les nouveaux membres, dépôts, retraits, crédits et paiements sans écraser les vôtres.</small>
+                  <small>Permet aussi de fusionner manuellement la sauvegarde JSON d’un autre téléphone sans perdre aucune donnée, même sans connexion Internet ni compte Cloud.</small>
                   <label class="btn btn-soft btn-sm file-btn">
                     Fusionner un fichier JSON
                     <input type="file" id="mergeBackupInput" accept="application/json,.json" hidden>
                   </label>
+                  <div class="storage-meta" style="border-top:0;padding-top:4px" id="syncQueueSummary">File hors-ligne : 0 opération(s) en attente.</div>
                 </div>
-                <form id="cloudSyncForm" class="backup-item">
-                  <strong>Connecteur Cloud REST / Supabase (optionnel)</strong>
-                  <input id="syncEndpoint" type="url" placeholder="https://xyz.supabase.co/rest/v1">
-                  <input id="syncTable" type="text" placeholder="caisse_opta_snapshots" value="caisse_opta_snapshots">
-                  <input id="syncWorkspace" type="text" placeholder="ID caisse (ex. opta-principal)" value="default">
-                  <input id="syncApiKey" type="password" placeholder="Clé API / Anon Key">
-                  <div class="cell-actions" style="flex-wrap:wrap">
-                    <button type="submit" class="btn btn-outline btn-xs">Enregistrer config</button>
-                    <button type="button" class="btn btn-primary btn-xs" id="cloudPushBtn">Envoyer → Cloud</button>
-                    <button type="button" class="btn btn-soft btn-xs" id="cloudPullBtn">Récupérer ← Cloud</button>
-                  </div>
-                  <small id="cloudSyncStatus">Non configuré (mode local actif).</small>
-                </form>
               </div>
             </div>
 
@@ -1012,9 +1034,30 @@
     </div>
   </div>
 
+  <!-- ==================== MODALE CENTRE DE SYNCHRONISATION ==================== -->
+  <div id="syncModalOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <small class="eyebrow">SYNCHRONISATION MULTI-APPAREILS</small>
+          <h3>Centre de synchronisation</h3>
+        </div>
+        <button type="button" class="btn-icon-ghost" id="closeSyncModal" aria-label="Fermer">×</button>
+      </div>
+      <div id="syncModalBody" class="modal-body"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="syncRetryAllBtn">Réessayer les erreurs</button>
+        <button type="button" class="btn btn-primary" id="syncForceBtn">Synchroniser maintenant</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast-stack" aria-live="polite"></div>
 
+  <script src="./vendor/supabase.min.js"></script>
+  <script src="./config.js"></script>
   <script src="./db.js"></script>
+  <script src="./supabase-sync.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

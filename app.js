@@ -8,6 +8,7 @@
   'use strict';
 
   const DB = window.OptaDB;
+  const Sync = window.OptaSync;
 
   let state = null;
   let storageEngine = 'IndexedDB';
@@ -18,6 +19,8 @@
   let activeLoanId = null;
   let deferredInstallPrompt = null;
   let pwdBannerDismissed = false;
+  let loginMode = 'local';
+  let lastSyncInfo = { status: 'local', detail: 'Mode local actif', pendingCount: 0, conflictCount: 0, realtimeConnected: false, configured: false, authenticated: false };
 
   const PAGE_TITLES = {
     dashboard: 'Tableau de bord',
@@ -161,12 +164,148 @@
   }
 
   function updateModePill() {
+    if (Sync && Sync.refreshComputedStatus) {
+      Sync.refreshComputedStatus();
+      return;
+    }
     const pill = $('#modePill');
     const txt = $('#modePillText');
     if (!pill || !txt) return;
     const offline = !navigator.onLine;
     pill.classList.toggle('pill-offline', offline);
     txt.textContent = offline ? `Hors-ligne · ${storageEngine}` : `Mode local · ${storageEngine}`;
+  }
+
+  function renderSyncPill(info) {
+    lastSyncInfo = info || lastSyncInfo;
+    const pill = $('#modePill');
+    const txt = $('#modePillText');
+    const badge = $('#syncBadgeCount');
+    if (!pill || !txt) return;
+
+    pill.classList.remove('pill-offline', 'pill-synced', 'pill-syncing', 'pill-pending', 'pill-conflict', 'pill-error');
+    const st = info.status;
+    if (st === 'synced') {
+      pill.classList.add('pill-synced');
+      txt.textContent = info.realtimeConnected ? 'En ligne · Temps réel' : 'Synchronisé';
+    } else if (st === 'syncing' || st === 'connecting') {
+      pill.classList.add('pill-syncing');
+      txt.textContent = st === 'connecting' ? 'Connexion Cloud…' : 'Synchronisation…';
+    } else if (st === 'conflict') {
+      pill.classList.add('pill-conflict');
+      txt.textContent = 'Conflit détecté';
+    } else if (st === 'error') {
+      pill.classList.add('pill-error');
+      txt.textContent = 'Erreur synchro';
+    } else if (st === 'pending') {
+      pill.classList.add('pill-pending');
+      txt.textContent = 'En attente';
+    } else if (st === 'offline') {
+      pill.classList.add('pill-offline');
+      txt.textContent = 'Hors-ligne';
+    } else {
+      txt.textContent = `Mode local · ${storageEngine}`;
+    }
+
+    const totalAlert = (info.conflictCount || 0) + (info.pendingCount || 0);
+    if (badge) {
+      badge.textContent = totalAlert;
+      badge.classList.toggle('hidden', totalAlert === 0);
+    }
+
+    if ($('#syncQueueSummary')) {
+      const q = (state && state.sync_queue) || [];
+      const c = (state && state.sync_conflicts) || [];
+      $('#syncQueueSummary').textContent = `File hors-ligne : ${q.length} opération(s) · Conflits : ${c.length} · Appareil : ${(state && state.device_id) || '—'}.`;
+    }
+    if ($('#sbStatusText') && info.configured) {
+      $('#sbStatusText').textContent = `${info.detail || info.status}${info.lastSyncAt ? ' · Dernière synchro : ' + fmtDateTime(info.lastSyncAt) : ''}`;
+    }
+    if (!$('#syncModalOverlay').classList.contains('hidden')) {
+      renderSyncCenter();
+    }
+  }
+
+  function renderSyncCenter() {
+    const body = $('#syncModalBody');
+    if (!body || !state) return;
+    const queue = state.sync_queue || [];
+    const conflicts = state.sync_conflicts || [];
+    const sb = state.supabase || {};
+    const statusLabels = {
+      synced: 'Synchronisé',
+      syncing: 'Synchronisation…',
+      connecting: 'Connexion…',
+      pending: 'En attente',
+      offline: 'Hors-ligne',
+      conflict: 'Conflit',
+      error: 'Erreur',
+      local: 'Mode local'
+    };
+
+    body.innerHTML = `
+      <div class="sync-overview">
+        <div class="sync-stat">
+          <small>État Cloud</small>
+          <strong>${esc(statusLabels[lastSyncInfo.status] || lastSyncInfo.status)}</strong>
+        </div>
+        <div class="sync-stat">
+          <small>Temps réel</small>
+          <strong>${lastSyncInfo.realtimeConnected ? 'Actif (WebSocket)' : (sb.enabled ? 'Déconnecté' : 'Désactivé')}</strong>
+        </div>
+        <div class="sync-stat">
+          <small>Appareil</small>
+          <strong class="code-mono">${esc(state.device_id || '—')}</strong>
+        </div>
+      </div>
+
+      <dl class="info-kv">
+        <div><dt>Projet Supabase</dt><dd>${sb.url ? esc(sb.url) : 'Non configuré'}</dd></div>
+        <div><dt>Organisation (org_id)</dt><dd>${esc(sb.org_id || 'opta-main')}</dd></div>
+        <div><dt>Dernière synchro réussie</dt><dd>${sb.last_sync_at ? fmtDateTime(sb.last_sync_at) : 'Jamais'}</dd></div>
+        <div><dt>Utilisateur connecté</dt><dd>${currentUser ? `${esc(currentUser.display_name || currentUser.username)} (${esc(currentUser.role)})` : '—'}</dd></div>
+      </dl>
+
+      ${conflicts.length ? `
+        <div class="section-label text-danger">Conflits à résoudre (${conflicts.length})</div>
+        <div class="queue-list">
+          ${conflicts.map((c) => `
+            <div class="queue-item is-conflict">
+              <div class="queue-item-main">
+                <strong>${esc(c.op_type)} · ${esc(c.entity_id || '')}</strong>
+                <small>${esc(c.message)}</small>
+                <small>${fmtDateTime(c.created_at)}</small>
+              </div>
+              <div class="queue-item-actions">
+                <button type="button" class="btn btn-soft btn-xs" data-resolve-conflict="${esc(c.id)}" data-strategy="keep_server">Garder serveur</button>
+                <button type="button" class="btn btn-outline btn-xs" data-resolve-conflict="${esc(c.id)}" data-strategy="force_local">Forcer local</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="section-label">File d’attente hors-ligne (${queue.length})</div>
+      <div class="queue-list">
+        ${queue.length ? queue.map((q) => `
+          <div class="queue-item">
+            <div class="queue-item-main">
+              <strong>${esc(q.op_type)} · <span class="code-mono">${esc(q.entity_id || '')}</span></strong>
+              <small>Clé idempotence : <code>${esc(q.idempotency_key)}</code></small>
+              <small>Statut : <strong>${esc(q.status)}</strong> · Tentatives : ${q.attempts || 0}${q.last_error ? ' · ' + esc(q.last_error) : ''}</small>
+            </div>
+            <div class="queue-item-actions">
+              <button type="button" class="btn btn-danger-outline btn-xs" data-discard-queue="${esc(q.id)}">Retirer</button>
+            </div>
+          </div>
+        `).join('') : '<div class="empty-state">Toutes les opérations sont synchronisées. Aucune opération en attente.</div>'}
+      </div>
+    `;
+  }
+
+  function openSyncCenter() {
+    renderSyncCenter();
+    $('#syncModalOverlay').classList.remove('hidden');
   }
 
   /* ==================== MODALE CONFIRMATION ==================== */
@@ -425,12 +564,63 @@
   }
 
   /* ==================== AUTHENTIFICATION ==================== */
+  function setLoginMode(mode) {
+    loginMode = mode === 'cloud' ? 'cloud' : 'local';
+    $$('#loginModeTabs .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.loginMode === loginMode));
+    const lbl = $('#loginUserLabel');
+    const inp = $('#username');
+    const localHint = $('#localCredsHint');
+    const cloudHint = $('#cloudCredsHint');
+    if (loginMode === 'cloud') {
+      lbl.textContent = 'Adresse e-mail (Supabase)';
+      inp.type = 'email';
+      inp.placeholder = 'agent@cooperative.org';
+      if (inp.value === 'admin') inp.value = '';
+      localHint.classList.add('hidden');
+      cloudHint.classList.remove('hidden');
+    } else {
+      lbl.textContent = 'Identifiant';
+      inp.type = 'text';
+      inp.placeholder = 'admin';
+      if (!inp.value) inp.value = 'admin';
+      localHint.classList.remove('hidden');
+      cloudHint.classList.add('hidden');
+    }
+  }
+
+  function enterAppSession(user) {
+    currentUser = user;
+    $('#login').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    $('#userLabel').textContent = user.username || user.email || 'admin';
+    $('#userRoleLabel').textContent = user.role || 'Administrateur';
+    $('#userAvatar').textContent = (user.display_name || user.username || 'A').slice(0, 1).toUpperCase();
+    $('#pwdAccountLabel').textContent = user.username || user.email || 'admin';
+    $('#password').value = '';
+    checkDefaultPwdBanner();
+    applyRoleVisibility();
+    navigate('dashboard');
+    updateModePill();
+  }
+
   async function handleLogin(e) {
     e.preventDefault();
     const errEl = $('#loginError');
     errEl.classList.add('hidden');
     const username = $('#username').value.trim();
     const password = $('#password').value;
+
+    if (loginMode === 'cloud' && Sync && Sync.isConfigured()) {
+      try {
+        const profile = await Sync.signIn(username, password);
+        enterAppSession(profile);
+        toast(`Connecté en temps réel : ${profile.display_name} (${profile.role})`);
+      } catch (err) {
+        errEl.textContent = err.message || 'Connexion Supabase échouée.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
 
     const user = (state.users || []).find(
       (u) => u.username.toLowerCase() === username.toLowerCase()
@@ -450,19 +640,8 @@
       return;
     }
 
-    currentUser = user;
-    $('#login').classList.add('hidden');
-    $('#app').classList.remove('hidden');
-    $('#userLabel').textContent = user.username;
-    $('#userRoleLabel').textContent = user.role || 'Administrateur';
-    $('#userAvatar').textContent = (user.username || 'A').slice(0, 1).toUpperCase();
-    $('#pwdAccountLabel').textContent = user.username;
-    $('#password').value = '';
-
-    await logAudit('auth', 'Connexion', `Connexion réussie (${user.username} · ${user.role || 'Administrateur'})`);
-    checkDefaultPwdBanner();
-    applyRoleVisibility();
-    navigate('dashboard');
+    await logAudit('auth', 'Connexion', `Connexion locale (${user.username} · ${user.role || 'Administrateur'})`);
+    enterAppSession(user);
     toast(`Bienvenue, ${user.display_name || user.username}`);
   }
 
@@ -506,18 +685,21 @@
   }
 
   function checkDefaultPwdBanner() {
-    const show = currentUser && currentUser.must_change_password && !pwdBannerDismissed;
+    const show = currentUser && !currentUser.is_cloud && currentUser.must_change_password && !pwdBannerDismissed;
     $('#defaultPwdBanner').classList.toggle('hidden', !show);
   }
 
   async function handleLogout() {
-    if (currentUser) {
+    if (currentUser && currentUser.is_cloud && Sync) {
+      await Sync.signOut();
+    } else if (currentUser) {
       await logAudit('auth', 'Déconnexion', `Session fermée (${currentUser.username})`);
     }
     currentUser = null;
     closeAllOverlays();
     $('#app').classList.add('hidden');
     $('#login').classList.remove('hidden');
+    updateModePill();
   }
 
   /* ==================== NAVIGATION ==================== */
@@ -920,7 +1102,12 @@
         joined_on: fd.get('joined_on') || existing.joined_on,
         status: fd.get('status') || 'Actif'
       });
+      const prevVersion = existing.version || 1;
+      existing.updated_at = new Date().toISOString();
       await logAudit('member', 'Modification membre', `${existing.code} — ${first_name} ${last_name} (${existing.status})`);
+      if (Sync && Sync.isConfigured()) {
+        await Sync.enqueue('upsert_member', existing.id, existing, prevVersion);
+      }
       toast('Fiche membre mise à jour.');
     } else {
       const code = nextCode('member', 'OPTA', 4);
@@ -937,10 +1124,15 @@
         account_number: (fd.get('account_number') || '').trim() || `01-${code}`,
         address: (fd.get('address') || '').trim(),
         joined_on: fd.get('joined_on') || DB.todayISO(),
-        status: fd.get('status') || 'Actif'
+        status: fd.get('status') || 'Actif',
+        version: 1,
+        updated_at: new Date().toISOString()
       };
       state.members.unshift(member);
       await logAudit('member', 'Nouveau membre', `${code} — ${first_name} ${last_name}`);
+      if (Sync && Sync.isConfigured()) {
+        await Sync.enqueue('upsert_member', member.id, member, null);
+      }
       toast(`Membre ${code} enregistré.`);
     }
 
@@ -1137,13 +1329,17 @@
       }
     }
 
-    const op = { id: DB.uid('SAV'), member_id, date, operation, amount, currency, reference, note };
+    const idemKey = Sync ? Sync.makeIdempotencyKey(state.device_id, 'saving') : DB.uid('IDEM');
+    const op = { id: DB.uid('SAV'), member_id, date, operation, amount, currency, reference, note, idempotency_key: idemKey };
     state.savings.push(op);
     await logAudit(
       'saving',
       `${operation} épargne`,
       `${reference} — ${memberName(member_id)} (${operation === 'Dépôt' ? '+' : '−'}${fmtMoney(amount, currency)})`
     );
+    if (Sync && Sync.isConfigured()) {
+      await Sync.enqueue('record_saving', op.id, op, null);
+    }
 
     e.target.reset();
     $('#savingDate').value = DB.todayISO();
@@ -1365,6 +1561,8 @@
       decision_note: '',
       decided_by: '',
       decided_at: '',
+      idempotency_key: Sync ? Sync.makeIdempotencyKey(state.device_id, 'loan') : DB.uid('IDEM'),
+      version: 1,
       created_at: DB.todayISO(),
       updated_at: new Date().toISOString()
     };
@@ -1375,6 +1573,9 @@
       'Demande de crédit',
       `${loan.reference} — ${memberName(member_id)} (${fmtMoney(principal, loan.currency)}, ${rate}% ${interest_method === 'declining' ? 'dégressif/mois' : 'fixe'}, ${term_months} mois)`
     );
+    if (Sync && Sync.isConfigured()) {
+      await Sync.enqueue('submit_loan', loan.id, loan, null);
+    }
 
     e.target.reset();
     e.target.classList.add('hidden');
@@ -1401,6 +1602,7 @@
     });
     if (note === null) return;
 
+    const prevLoanVersion = loan.version || 1;
     loan.status = decision;
     loan.decision_note = note || '';
     loan.decided_by = currentUser ? currentUser.username : 'admin';
@@ -1412,6 +1614,9 @@
       isApprove ? 'Approbation crédit' : 'Refus crédit',
       `${loan.reference} — ${memberName(loan.member_id)}${note ? ' · ' + note : ''}`
     );
+    if (Sync && Sync.isConfigured()) {
+      await Sync.enqueue('decide_loan', loan.id, { loan_id: loan.id, decision, note: note || '' }, prevLoanVersion);
+    }
 
     renderAll();
     if (!$('#loanModalOverlay').classList.contains('hidden') && activeLoanId === loanId) {
@@ -1565,7 +1770,8 @@
       interest_paid,
       principal_paid,
       reference: nextCode('receipt', 'RC', 4),
-      note
+      note,
+      idempotency_key: Sync ? Sync.makeIdempotencyKey(state.device_id, 'repay') : DB.uid('IDEM')
     };
     state.repayments.push(pay);
 
@@ -1579,6 +1785,9 @@
       'Remboursement crédit',
       `${pay.reference} — ${loan.reference} (${memberName(loan.member_id)}) : ${fmtMoney(applied, loan.currency)}${loan.status === 'Remboursé' ? ' · SOLDÉ' : ''}`
     );
+    if (Sync && Sync.isConfigured()) {
+      await Sync.enqueue('record_repayment', pay.id, pay, loan.version || 1);
+    }
 
     renderAll();
     openLoanModal(loanId);
@@ -1619,6 +1828,34 @@
   function renderUsers() {
     const tbody = $('#usersRows');
     if (!tbody) return;
+    if (Sync && Sync.isAuthenticated() && Array.isArray(state.cloud_profiles) && state.cloud_profiles.length) {
+      tbody.innerHTML = state.cloud_profiles.map((u) => {
+        const active = u.active !== false;
+        const isSelf = currentUser && currentUser.id === u.id;
+        return `
+          <tr>
+            <td><span class="code-mono">${esc(u.username)}</span></td>
+            <td><strong>${esc(u.display_name || u.username)}</strong></td>
+            <td>
+              ${!isSelf && can('manage_users') ? `
+                <select class="cloud-role-select" data-cloud-role="${esc(u.id)}" aria-label="Rôle">
+                  ${['Administrateur', 'Trésorier', 'Caissier', 'Comité de crédit'].map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
+                </select>
+              ` : `<span class="badge badge-brand">${esc(u.role)}</span>`}
+            </td>
+            <td><span class="badge ${active ? 'badge-ok' : 'badge-muted'}">${active ? 'Actif' : 'Suspendu'}</span></td>
+            <td class="right">
+              <div class="cell-actions">
+                ${!isSelf && can('manage_users') ? `
+                  <button type="button" class="btn btn-outline btn-xs" data-cloud-toggle-user="${esc(u.id)}" data-active="${active ? '0' : '1'}" data-role="${esc(u.role)}">${active ? 'Suspendre' : 'Activer'}</button>
+                ` : '<span class="cell-sub">Cloud RLS</span>'}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      return;
+    }
     tbody.innerHTML = (state.users || []).map((u) => {
       const active = u.active !== false;
       const isSelf = currentUser && currentUser.username === u.username;
@@ -1643,7 +1880,7 @@
 
   function renderSettings() {
     const s = state.settings || {};
-    const sy = state.sync || {};
+    const sb = state.supabase || {};
     $('#orgNameInput').value = s.org_name || 'Caisse OPTA';
     $('#orgSubInput').value = s.org_subtitle || '';
     $('#orgPhoneInput').value = s.org_phone || '';
@@ -1652,19 +1889,23 @@
     if ($('#orgColorInput')) $('#orgColorInput').value = color;
     $$('#themeSwatches .swatch-btn').forEach((b) => b.classList.toggle('active', b.dataset.theme.toLowerCase() === color.toLowerCase()));
 
-    if ($('#syncEndpoint')) $('#syncEndpoint').value = sy.endpoint || '';
-    if ($('#syncTable')) $('#syncTable').value = sy.table_name || 'caisse_opta_snapshots';
-    if ($('#syncWorkspace')) $('#syncWorkspace').value = sy.workspace_id || 'default';
-    if ($('#syncApiKey')) $('#syncApiKey').value = sy.api_key || '';
-    if ($('#cloudSyncStatus')) {
-      $('#cloudSyncStatus').textContent = sy.endpoint
-        ? (sy.last_sync_at ? `Dernière synchro : ${fmtDateTime(sy.last_sync_at)}` : 'Connecteur configuré — prêt à synchroniser.')
-        : 'Non configuré (mode local actif).';
+    if ($('#sbUrlInput')) $('#sbUrlInput').value = sb.url || '';
+    if ($('#sbKeyInput')) $('#sbKeyInput').value = sb.anon_key || '';
+    if ($('#sbOrgInput')) $('#sbOrgInput').value = sb.org_id || 'opta-main';
+    if ($('#sbStatusText')) {
+      $('#sbStatusText').textContent = sb.enabled
+        ? `${lastSyncInfo.detail || 'Configuré'}${sb.last_sync_at ? ' · Dernière synchro : ' + fmtDateTime(sb.last_sync_at) : ''}`
+        : 'Non configuré — mode local actif. Exécutez supabase/schema.sql une seule fois dans votre projet Supabase.';
+    }
+    if ($('#syncQueueSummary')) {
+      const q = (state && state.sync_queue) || [];
+      const c = (state && state.sync_conflicts) || [];
+      $('#syncQueueSummary').textContent = `File hors-ligne : ${q.length} opération(s) · Conflits : ${c.length} · Appareil : ${state.device_id || '—'}.`;
     }
 
     renderUsers();
     applyRoleVisibility();
-    $('#storageStats').textContent = `Moteur : ${storageEngine} · ${state.members.length} membre(s), ${state.savings.length} opération(s) d’épargne, ${state.loans.length} crédit(s), ${(state.repayments || []).length} remboursement(s), ${(state.users || []).length} utilisateur(s), ${state.audit.length} entrée(s) d’audit · Dernière mise à jour : ${fmtDateTime(state.updated_at)}.`;
+    $('#storageStats').textContent = `Moteur : ${storageEngine} · ${state.members.length} membre(s), ${state.savings.length} opération(s) d’épargne, ${state.loans.length} crédit(s), ${(state.repayments || []).length} remboursement(s), ${(state.users || []).length} compte(s) local(aux), ${state.audit.length} entrée(s) d’audit · Dernière mise à jour : ${fmtDateTime(state.updated_at)}.`;
   }
 
   async function handleMergeBackup(file) {
@@ -2050,6 +2291,7 @@
         toast('Réservé à l’Administrateur.', 'error');
         return;
       }
+      const prevSettingsVer = state.settings.version || 1;
       state.settings = Object.assign({}, state.settings, {
         org_name: $('#orgNameInput').value.trim() || 'Caisse OPTA',
         org_subtitle: $('#orgSubInput').value.trim(),
@@ -2058,6 +2300,9 @@
         theme_color: $('#orgColorInput').value || '#143d2d'
       });
       await logAudit('system', 'Identité & thème modifiés', `Paramètres mis à jour : ${state.settings.org_name} (${state.settings.theme_color})`);
+      if (Sync && Sync.isConfigured()) {
+        await Sync.enqueue('update_settings', (state.supabase && state.supabase.org_id) || 'opta-main', state.settings, prevSettingsVer);
+      }
       renderBrand();
       toast('Identité et thème enregistrés.');
     });
@@ -2101,23 +2346,86 @@
       toast(`Compte ${username} (${role}) créé.`);
     });
 
-    // Multi-device Sync
-    $('#mergeBackupInput').addEventListener('change', (e) => handleMergeBackup(e.target.files[0]));
-    $('#cloudSyncForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      state.sync = {
-        endpoint: $('#syncEndpoint').value.trim(),
-        table_name: $('#syncTable').value.trim() || 'caisse_opta_snapshots',
-        workspace_id: $('#syncWorkspace').value.trim() || 'default',
-        api_key: $('#syncApiKey').value.trim(),
-        last_sync_at: (state.sync && state.sync.last_sync_at) || ''
-      };
-      await logAudit('system', 'Config Cloud Sync', `Workspace : ${state.sync.workspace_id}`);
-      renderSettings();
-      toast('Configuration Cloud enregistrée.');
+    // Login mode tabs (Cloud Supabase vs Mode local)
+    $$('#loginModeTabs .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setLoginMode(btn.dataset.loginMode));
     });
-    $('#cloudPushBtn').addEventListener('click', handleCloudPush);
-    $('#cloudPullBtn').addEventListener('click', handleCloudPull);
+
+    // Live Sync status pill & Sync Center modal
+    $('#modePill').addEventListener('click', openSyncCenter);
+    $('#openSyncCenterBtn').addEventListener('click', openSyncCenter);
+    $('#closeSyncModal').addEventListener('click', () => $('#syncModalOverlay').classList.add('hidden'));
+    $('#syncModalOverlay').addEventListener('click', (e) => { if (e.target === $('#syncModalOverlay')) e.currentTarget.classList.add('hidden'); });
+    $('#syncRetryAllBtn').addEventListener('click', async () => {
+      if (!Sync || !Sync.isAuthenticated()) { toast('Connectez-vous d’abord à Supabase.', 'warn'); return; }
+      const res = await Sync.retryFailedQueue();
+      renderSyncCenter();
+      toast(`Nouvelle tentative terminée (${res.processed || 0} synchronisée(s)).`);
+    });
+    $('#syncForceBtn').addEventListener('click', async () => {
+      if (!Sync || !Sync.isAuthenticated()) { toast('Connectez-vous d’abord à Supabase.', 'warn'); return; }
+      const f = await Sync.flushQueue();
+      await Sync.pullDelta();
+      renderAll();
+      renderSyncCenter();
+      toast(`Synchronisation terminée (${f.processed || 0} envoyée(s)).`);
+    });
+
+    // Multi-device Sync & Supabase Realtime config
+    $('#mergeBackupInput').addEventListener('change', (e) => handleMergeBackup(e.target.files[0]));
+    $('#sbTestBtn').addEventListener('click', async () => {
+      const url = $('#sbUrlInput').value.trim();
+      const key = $('#sbKeyInput').value.trim();
+      try {
+        await Sync.testConnection(url, key);
+        toast('Connexion Supabase réussie !');
+        $('#sbStatusText').textContent = 'Connexion HTTP valide — cliquez sur « Activer Supabase ».';
+      } catch (err) {
+        toast(`Échec du test : ${err.message}`, 'error');
+        $('#sbStatusText').textContent = `Erreur : ${err.message}`;
+      }
+    });
+    $('#supabaseConfigForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('#sbUrlInput').value.trim();
+      const anon_key = $('#sbKeyInput').value.trim();
+      const org_id = $('#sbOrgInput').value.trim() || 'opta-main';
+      if (!url || !anon_key) {
+        toast('Renseignez l’URL Supabase et la clé publique (anon key).', 'warn');
+        return;
+      }
+      await Sync.configure({ url, anon_key, org_id, enabled: true });
+      $('#loginModeTabs').classList.remove('hidden');
+      setLoginMode('cloud');
+      renderSettings();
+      toast('Supabase activé. Déconnectez-vous puis connectez-vous via l’onglet « Cloud Supabase ».');
+    });
+    $('#sbDisableBtn').addEventListener('click', async () => {
+      await Sync.configure({ url: state.supabase.url, anon_key: state.supabase.anon_key, org_id: state.supabase.org_id, enabled: false });
+      $('#loginModeTabs').classList.add('hidden');
+      setLoginMode('local');
+      renderSettings();
+      toast('Mode local pur réactivé.');
+    });
+    $('#sbSyncNowBtn').addEventListener('click', async () => {
+      if (!Sync.isAuthenticated()) { toast('Connectez-vous via « Cloud Supabase » pour synchroniser.', 'warn'); return; }
+      const f = await Sync.flushQueue();
+      await Sync.pullDelta();
+      renderAll();
+      toast(`Synchronisé (${f.processed || 0} envoyée(s)).`);
+    });
+    $('#sbMigrateBtn').addEventListener('click', async () => {
+      if (!Sync.isAuthenticated()) { toast('Connectez-vous d’abord via « Cloud Supabase ».', 'warn'); return; }
+      const ok = await askConfirm({
+        title: 'Migrer les données locales vers Supabase ?',
+        message: `${state.members.length} membre(s), ${state.savings.length} opération(s), ${state.loans.length} crédit(s) et ${(state.repayments || []).length} paiement(s) seront envoyés sans doublon (idempotence garantie).`,
+        okText: 'Migrer maintenant'
+      });
+      if (!ok) return;
+      const res = await Sync.migrateLocalToCloud();
+      renderAll();
+      toast(`Migration terminée : ${res.processed}/${res.queued} synchronisée(s), ${res.conflicts} conflit(s).`);
+    });
 
     $('#seedDemoBtn').addEventListener('click', async () => {
       if (!can('reset_data')) { toast('Réservé à l’Administrateur.', 'error'); return; }
@@ -2169,9 +2477,23 @@
     $('#receiptOverlay').addEventListener('click', (e) => { if (e.target === $('#receiptOverlay')) e.currentTarget.classList.add('hidden'); });
     $('#printReceiptBtn').addEventListener('click', triggerPrint);
 
+    // Delegated role change for Cloud profiles
+    document.body.addEventListener('change', async (e) => {
+      const sel = e.target.closest('[data-cloud-role]');
+      if (!sel || !can('manage_users') || !Sync) return;
+      const uid = sel.dataset.cloudRole;
+      const u = (state.cloud_profiles || []).find((x) => x.id === uid);
+      try {
+        await Sync.adminUpdateUserRole(uid, sel.value, u ? u.active !== false : true);
+        toast(`Rôle mis à jour : ${sel.value}`);
+      } catch (err) {
+        toast(`Erreur rôle : ${err.message}`, 'error');
+      }
+    });
+
     // Delegated dynamic actions
     document.body.addEventListener('click', async (e) => {
-      const el = e.target.closest('[data-open-member],[data-edit-member],[data-edit-member-drawer],[data-quick-member-op],[data-quick-member-loan],[data-open-receipt],[data-open-loan],[data-decide-loan],[data-pay-receipt],[data-toggle-user],[data-delete-user]');
+      const el = e.target.closest('[data-open-member],[data-edit-member],[data-edit-member-drawer],[data-quick-member-op],[data-quick-member-loan],[data-open-receipt],[data-open-loan],[data-decide-loan],[data-pay-receipt],[data-toggle-user],[data-delete-user],[data-cloud-toggle-user],[data-resolve-conflict],[data-discard-queue]');
       if (!el) return;
 
       if (el.dataset.openMember) openMemberDrawer(el.dataset.openMember);
@@ -2234,6 +2556,24 @@
         await logAudit('auth', 'Utilisateur supprimé', targetName);
         renderUsers();
         toast(`Compte ${targetName} supprimé.`);
+      } else if (el.dataset.cloudToggleUser) {
+        if (!can('manage_users') || !Sync) return;
+        try {
+          await Sync.adminUpdateUserRole(el.dataset.cloudToggleUser, el.dataset.role, el.dataset.active === '1');
+          renderUsers();
+          toast('Statut utilisateur Cloud mis à jour.');
+        } catch (err) {
+          toast(`Erreur : ${err.message}`, 'error');
+        }
+      } else if (el.dataset.resolveConflict) {
+        await Sync.resolveConflict(el.dataset.resolveConflict, el.dataset.strategy);
+        renderAll();
+        renderSyncCenter();
+        toast(el.dataset.strategy === 'keep_server' ? 'Version serveur conservée.' : 'Modification locale renvoyée.');
+      } else if (el.dataset.discardQueue) {
+        await Sync.discardQueueItem(el.dataset.discardQueue);
+        renderSyncCenter();
+        toast('Opération retirée de la file.');
       }
     });
 
@@ -2245,6 +2585,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (!$('#confirmOverlay').classList.contains('hidden')) $('#confirmCancelBtn').click();
+      else if (!$('#syncModalOverlay').classList.contains('hidden')) $('#syncModalOverlay').classList.add('hidden');
       else if (!$('#receiptOverlay').classList.contains('hidden')) $('#receiptOverlay').classList.add('hidden');
       else if (!$('#loanModalOverlay').classList.contains('hidden')) $('#loanModalOverlay').classList.add('hidden');
       else if (!$('#memberDrawerOverlay').classList.contains('hidden')) $('#memberDrawerOverlay').classList.add('hidden');
@@ -2258,6 +2599,42 @@
     state = loaded.state;
     storageEngine = loaded.engine;
     bindEvents();
+
+    if (Sync) {
+      Sync.init({
+        getState: () => state,
+        persist,
+        onDataChanged: () => {
+          renderAll();
+          if (!$('#memberDrawerOverlay').classList.contains('hidden') && activeMemberId) openMemberDrawer(activeMemberId);
+          if (!$('#loanModalOverlay').classList.contains('hidden') && activeLoanId) openLoanModal(activeLoanId);
+        },
+        onStatusChanged: renderSyncPill,
+        onToast: toast,
+        onAuthChanged: (profile) => {
+          if (profile && !currentUser) {
+            enterAppSession(profile);
+          }
+        }
+      });
+
+      // Expose Android ConnectivityManager callback bridge
+      window.__optaNotifyNetworkChange = (isOnline) => {
+        if (isOnline && Sync.isConfigured() && Sync.isAuthenticated()) {
+          Sync.connectRealtime();
+          Sync.flushQueue();
+          Sync.pullDelta();
+        }
+        Sync.refreshComputedStatus();
+      };
+
+      if (Sync.isConfigured()) {
+        $('#loginModeTabs').classList.remove('hidden');
+        setLoginMode('cloud');
+        await Sync.restoreSession();
+      }
+    }
+
     renderBrand();
     updateModePill();
 
