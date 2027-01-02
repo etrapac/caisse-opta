@@ -295,14 +295,19 @@
 
   async function testConnection(url, anonKey) {
     const clean = String(url || '').trim().replace(/\/+$/, '');
-    if (!clean || !anonKey) throw new Error('URL et clé publique requises.');
-    const res = await fetch(`${clean}/rest/v1/`, {
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`
-      }
+    const key = String(anonKey || '').trim();
+    if (!clean || !key) throw new Error('URL et clé publique requises.');
+    const res = await fetch(`${clean}/auth/v1/settings`, {
+      headers: { apikey: key }
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status} — vérifiez l’URL et la clé anon.`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} — vérifiez l’URL et la clé publique.`);
+    // Check if schema.sql tables are deployed (PGRST205 means not run yet)
+    const schemaCheck = await fetch(`${clean}/rest/v1/profiles?select=id&limit=1`, {
+      headers: { apikey: key }
+    });
+    if (schemaCheck.status === 404) {
+      throw new Error('Connexion OK, mais les tables SQL sont absentes. Exécutez supabase/schema.sql dans SQL Editor.');
+    }
     return true;
   }
 

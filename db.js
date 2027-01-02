@@ -126,10 +126,10 @@
         version: 1
       },
       supabase: {
-        url: '',
-        anon_key: '',
-        org_id: 'opta-main',
-        enabled: false,
+        url: (global.OPTA_CLOUD_CONFIG && global.OPTA_CLOUD_CONFIG.supabaseUrl) || '',
+        anon_key: (global.OPTA_CLOUD_CONFIG && global.OPTA_CLOUD_CONFIG.supabaseAnonKey) || '',
+        org_id: (global.OPTA_CLOUD_CONFIG && global.OPTA_CLOUD_CONFIG.orgId) || 'opta-main',
+        enabled: !!(global.OPTA_CLOUD_CONFIG && global.OPTA_CLOUD_CONFIG.supabaseUrl && global.OPTA_CLOUD_CONFIG.supabaseAnonKey),
         last_sync_at: '',
         last_cursor: ''
       },
